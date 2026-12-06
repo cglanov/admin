@@ -1,0 +1,22 @@
+import { SHEETS_CONFIG } from '../config/sheets.config.js';
+
+export async function getSheetRows(spreadsheetId, tabName) {
+  const url = `${SHEETS_CONFIG.appsScriptEndpoint}?action=read&sheetId=${encodeURIComponent(spreadsheetId)}&tab=${encodeURIComponent(tabName)}`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Error reading tab: ${tabName}`);
+  return response.json();
+}
+
+export async function appendSheetRow(spreadsheetId, tabName, rowData) {
+  const response = await fetch(SHEETS_CONFIG.appsScriptEndpoint, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'append',
+      sheetId: spreadsheetId,
+      tab: tabName,
+      data: rowData
+    })
+  });
+  if (!response.ok) throw new Error(`Error writing to tab: ${tabName}`);
+  return response.json();
+}
