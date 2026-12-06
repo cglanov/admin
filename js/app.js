@@ -24,10 +24,11 @@ function renderStartScreen() {
     card.appendChild(title);
 
     if (!feature.ready) {
-      const badge = document.createElement('span');
-      badge.className = 'construction-badge';
-      badge.innerHTML = `<img src="./construction.png" alt="" /> Under Construction`;
-      card.appendChild(badge);
+      const icon = document.createElement('img');
+      icon.src = './construction.png';
+      icon.alt = 'Under Construction';
+      icon.className = 'construction-icon';
+      card.appendChild(icon);
     }
 
     card.addEventListener('click', () => handleFeatureClick(feature));
@@ -48,7 +49,6 @@ async function handleFeatureClick(feature) {
     viewport.innerHTML = `<p>Loading ${feature.label}...</p>`;
     backBtn.classList.remove('hidden');
 
-    // Dynamically loads ONLY the selected feature's module
     const module = await import(feature.modulePath);
     viewport.innerHTML = '';
     await module.render(viewport);
@@ -66,5 +66,4 @@ modal.addEventListener('click', (e) => {
   if (e.target === modal) modal.close();
 });
 
-// Initialize Start Screen
 renderStartScreen();
