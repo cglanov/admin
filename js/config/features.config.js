@@ -8,7 +8,7 @@ export const FEATURES = [
   {
     id: 'edit-student-roster',
     label: 'Edit Student Roster',
-    ready: false,
+    ready: true,
     modulePath: './modules/editStudentRoster.js'
   },
   {
