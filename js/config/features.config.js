@@ -2,7 +2,7 @@ export const FEATURES = [
   {
     id: 'edit-staff',
     label: 'Edit Staff',
-    ready: false, // <-- Change to true when ready
+    ready: false,
     modulePath: './modules/editStaff.js'
   },
   {
@@ -20,8 +20,8 @@ export const FEATURES = [
   {
     id: 'review-level-2-data',
     label: 'Review Level 2 Data',
-    ready: false,
-    modulePath: './modules/reviewLevel2Data.js'
+    ready: true,
+    url: 'https://cglanov.github.io/level2Analytics/'
   },
   {
     id: 'edit-calendar',
