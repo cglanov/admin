@@ -7,7 +7,7 @@ const EMAIL_WEB_APP_URL =
 const UPDATE_SPREADSHEET_WEB_APP_URL =
   'https://script.google.com/macros/s/AKfycbwuhV1WDETx0R8-MMFaBiXjEkdDCq_jsGH49ALedQuhP6ALcibfC4i9-g6hCMHdCcWu/exec';
 const VIEW_DATABASE_URL =
-  'https://docs.google.com/spreadsheets/d/1T0wLi4A6oX_dMB4FSNKJCNsYAkVVXFapBuMHv6qL6hc/edit';
+  'https://docs.google.com/spreadsheets/d/1T0wLi4A6oX_dMB4FSNKJCNsYAkVVXFapBuMHv6qL6hc/edit?gid=0#gid=0';
 
 const MODULE_STYLES = `
   .esr-panel {
