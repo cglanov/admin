@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ADMIN &amp; MAIN OFFICE</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <h1 id="app-title">ADMIN &amp; MAIN OFFICE</h1>
+      <button id="back-to-hub-btn" class="btn-secondary hidden" type="button">
+        &larr; Main Menu
+      </button>
+    </div>
+  </header>
+
+  <main id="app-viewport" class="container">
+    <!-- Start Screen grid or active module renders here -->
+  </main>
+
+  <!-- Under Construction Popup -->
+  <dialog id="construction-modal" class="modal">
+    <div class="modal-content">
+      <img src="./construction.png" alt="Under Construction" class="modal-img" />
+      <h2 id="modal-feature-title">Under Construction</h2>
+      <p>This function is currently being developed and is not ready yet.</p>
+      <button id="close-modal-btn" class="btn-primary" type="button">Got it</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
