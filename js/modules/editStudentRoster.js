@@ -1,5 +1,5 @@
 const CSV_URL =
-  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTco_rV-RVjA2n4Ak4J73IjH5cLcp_Ixeh5HwQPwkNSoGY5AtfBLW8Yq-kb5KvBkTtPpmG1t0fJHxGi/pub?output=csv';
+  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTco_rV-RVjA2n4Ak4J73IjH5cLcp_Ixeh5HwQPwkNSoGY5AtfBLW8Yq-kb5KvBkTtPpmG1t0fJHxGi/pub?gid=0&single=true&output=csv';
 
 // Separate URLs for Email notifications vs Direct Spreadsheet updates
 const EMAIL_WEB_APP_URL =
