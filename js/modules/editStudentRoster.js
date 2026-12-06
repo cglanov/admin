@@ -6,8 +6,6 @@ const EMAIL_WEB_APP_URL =
   'https://script.google.com/macros/s/AKfycbwzA3HzeNfI-P8ZfgrogNkWiIIScSD8_WViZb8KkAOfb5FddBmE_ybCep23ckf9TvWTMQ/exec';
 const UPDATE_SPREADSHEET_WEB_APP_URL =
   'https://script.google.com/macros/s/AKfycbwuhV1WDETx0R8-MMFaBiXjEkdDCq_jsGH49ALedQuhP6ALcibfC4i9-g6hCMHdCcWu/exec';
-const VIEW_DATABASE_URL =
-  'https://docs.google.com/spreadsheets/d/1PIH1cglK98N8aOY75hWEfnrKSq2cCDYNiDZWVgTEfas/edit?gid=0#gid=0';
 
 const MODULE_STYLES = `
   .esr-panel {
@@ -351,9 +349,6 @@ export async function render(container) {
         <button type="button" class="esr-menu-btn" id="esr-btn-new-pickup">
           New Pick-Up Authorization
         </button>
-        <button type="button" class="esr-menu-btn" id="esr-btn-view-db">
-          View Student Database
-        </button>
       </div>
       ${loadError ? `<p class="esr-status esr-error">${loadError}</p>` : ''}
     `;
@@ -364,10 +359,6 @@ export async function render(container) {
 
     root.querySelector('#esr-btn-new-pickup').addEventListener('click', () => {
       setState('NEW_PICKUP');
-    });
-
-    root.querySelector('#esr-btn-view-db').addEventListener('click', () => {
-      window.open(VIEW_DATABASE_URL, '_blank', 'noopener,noreferrer');
     });
   }
 
