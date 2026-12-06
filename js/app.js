@@ -45,6 +45,12 @@ async function handleFeatureClick(feature) {
     return;
   }
 
+  // Open external links in a new tab
+  if (feature.url) {
+    window.open(feature.url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+
   try {
     viewport.innerHTML = `<p>Loading ${feature.label}...</p>`;
     backBtn.classList.remove('hidden');
