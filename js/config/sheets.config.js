@@ -1,6 +1,6 @@
 export const SHEETS_CONFIG = {
-  // Paste your deployed Google Apps Script Web App URL here when ready to connect
-  appsScriptEndpoint: 'YOUR_GOOGLE_APPS_SCRIPT_WEB_APP_URL',
+  appsScriptEndpoint:
+    'https://script.google.com/macros/s/AKfycbwuhV1WDETx0R8-MMFaBiXjEkdDCq_jsGH49ALedQuhP6ALcibfC4i9-g6hCMHdCcWu/exec',
 
   staffRoster: {
     spreadsheetId: '1vo787wUtjZdUgh8vtmejUJp8nWkFA9niuhU6L2tKePk',
