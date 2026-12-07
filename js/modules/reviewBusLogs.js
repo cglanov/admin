@@ -40,11 +40,6 @@ function injectStyles() {
       color: var(--text-main);
     }
 
-    .rbl-header-meta {
-      font-size: 0.88rem;
-      color: var(--text-muted);
-    }
-
     .rbl-tabs {
       display: flex;
       flex-wrap: wrap;
@@ -887,7 +882,6 @@ export async function render(container) {
       <div class="rbl-header">
         <div>
           <h2>Review Bus Logs</h2>
-          <p class="rbl-header-meta" id="rbl-subtitle">Loading arrival data from Bus Log...</p>
         </div>
         <button id="rbl-refresh-btn" class="btn-secondary" type="button">Refresh Data</button>
       </div>
@@ -914,7 +908,6 @@ export async function render(container) {
     </section>
   `;
 
-  const subtitleEl = container.querySelector('#rbl-subtitle');
   const contentEl = container.querySelector('#rbl-content');
   const refreshBtn = container.querySelector('#rbl-refresh-btn');
   const tabBtns = Array.from(container.querySelectorAll('.rbl-tab-btn'));
@@ -1682,7 +1675,6 @@ export async function render(container) {
 
   async function loadData() {
     refreshBtn.disabled = true;
-    subtitleEl.textContent = 'Loading arrival data from Bus Log...';
     contentEl.innerHTML = `<div class="rbl-card rbl-empty">Loading bus log entries...</div>`;
 
     try {
@@ -1704,14 +1696,9 @@ export async function render(container) {
 
       state.checkedBusKeys = new Set(state.data.buses.map((b) => b.key));
 
-      subtitleEl.textContent =
-        `${state.data.buses.length} unique buses across ${state.data.dates.length} day(s) ` +
-        `(excluding AC entries; text after '-' stripped)`;
-
       renderActiveView();
     } catch (error) {
       console.error('Failed to load Bus Log data:', error);
-      subtitleEl.textContent = 'Unable to load Bus Log data.';
       contentEl.innerHTML = `
         <div class="rbl-card rbl-empty">
           Failed to read the <strong>Bus Log</strong> tab: ${escapeHtml(error.message || 'Unknown error')}.
