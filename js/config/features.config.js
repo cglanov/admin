@@ -26,7 +26,7 @@ export const FEATURES = [
   {
     id: 'review-bus-logs',
     label: 'Review Bus Logs',
-    ready: false,
+    ready: true,
     modulePath: './modules/reviewBusLogs.js'
   },
   {
