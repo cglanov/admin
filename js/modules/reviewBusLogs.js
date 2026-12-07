@@ -351,7 +351,7 @@ function injectStyles() {
       line-height: 1.4;
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
       z-index: 10;
-      max-width: 240px;
+      max-width: 260px;
       white-space: nowrap;
     }
 
@@ -417,12 +417,25 @@ function injectStyles() {
       color: var(--text-muted);
       font-size: 0.95rem;
     }
+
+    .rbl-diag {
+      margin-top: 0.75rem;
+      padding: 0.75rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      text-align: left;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      overflow-x: auto;
+      color: var(--text-main);
+    }
   `;
   document.head.appendChild(style);
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Data Parsing & Formatting Helpers                                         */
+/*  Formatting & Utility Helpers                                              */
 /* -------------------------------------------------------------------------- */
 
 function escapeHtml(value) {
@@ -486,44 +499,17 @@ function naturalCompare(a, b) {
   });
 }
 
-/**
- * Normalizes various Apps Script response shapes (array of objects, wrapped
- * { rows / data / values }, or 2D header+rows array) into an array of row objects.
- */
-function extractRowObjects(payload) {
-  let raw = payload;
-  if (raw && !Array.isArray(raw)) {
-    raw = raw.rows || raw.data || raw.values || raw.records || [];
-  }
-  if (!Array.isArray(raw) || raw.length === 0) return [];
-
-  if (Array.isArray(raw[0])) {
-    const headers = raw[0].map((h) => String(h ?? '').trim());
-    return raw.slice(1).map((cells) => {
-      const obj = {};
-      headers.forEach((header, idx) => {
-        if (header) obj[header] = cells[idx];
-      });
-      return obj;
-    });
-  }
-
-  return raw;
+function normKey(key) {
+  return String(key ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function getField(row, candidates) {
-  const keys = Object.keys(row);
-  for (const target of candidates) {
-    const lower = target.toLowerCase();
-    const match = keys.find((k) => k.trim().toLowerCase() === lower);
-    if (match !== undefined) return row[match];
-  }
-  return undefined;
-}
+/* -------------------------------------------------------------------------- */
+/*  Data Parsing (Col A: Date, Col B: Time, Col C: Bus Name)                  */
+/* -------------------------------------------------------------------------- */
 
 /**
- * Strips everything starting at the first '-', trims whitespace, and ignores
- * any entry that starts with 'AC' (case-insensitive).
+ * Strips everything from the first '-' onward, trims whitespace, and ignores
+ * any entry starting with 'AC' (case-insensitive).
  */
 function cleanBusName(rawName) {
   if (rawName === null || rawName === undefined) return null;
@@ -531,7 +517,7 @@ function cleanBusName(rawName) {
   if (!trimmed) return null;
   if (trimmed.toUpperCase().startsWith('AC')) return null;
 
-  const dashIndex = trimmed.indexOf('-');
+  const dashIndex = trimmed.search(/[-–—]/);
   const baseName = (dashIndex >= 0 ? trimmed.slice(0, dashIndex) : trimmed).trim();
   if (!baseName) return null;
   if (baseName.toUpperCase().startsWith('AC')) return null;
@@ -550,14 +536,21 @@ function parseDateValue(rawDate) {
     year = rawDate.getFullYear();
     month = rawDate.getMonth() + 1;
     day = rawDate.getDate();
+  } else if (typeof rawDate === 'number' && !Number.isNaN(rawDate) && rawDate > 1) {
+    // Google Sheets / Excel serial date (days since 1899-12-30)
+    const utcMs = Date.UTC(1899, 11, 30) + Math.floor(rawDate) * 86400000;
+    const d = new Date(utcMs);
+    year = d.getUTCFullYear();
+    month = d.getUTCMonth() + 1;
+    day = d.getUTCDate();
   } else {
-    const str = String(rawDate).trim();
+    const str = String(rawDate).replace(/[\u202F\u00A0]/g, ' ').trim();
     if (!str) return null;
 
-    // YYYY-MM-DD (avoid UTC timezone shift)
+    // Exact YYYY-MM-DD (avoid UTC midnight shifting back a day)
     const isoDateOnly = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-    // M/D/YYYY or M-D-YYYY
-    const usDate = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
+    // M/D/YYYY or M-D-YYYY (with optional time following)
+    const usDate = str.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:\s+.*)?$/);
 
     if (isoDateOnly) {
       year = Number(isoDateOnly[1]);
@@ -587,7 +580,7 @@ function parseDateValue(rawDate) {
 function parseTimeSeconds(rawTime) {
   if (rawTime === null || rawTime === undefined || rawTime === '') return null;
 
-  // Fractional Google Sheets day serial (0 <= n < 1)
+  // Fractional Google Sheets day serial (0 <= n < 1, or serial with time fraction)
   if (typeof rawTime === 'number' && !Number.isNaN(rawTime)) {
     const frac = rawTime >= 1 ? rawTime % 1 : rawTime;
     return Math.round(frac * 86400);
@@ -597,11 +590,15 @@ function parseTimeSeconds(rawTime) {
     return rawTime.getHours() * 3600 + rawTime.getMinutes() * 60 + rawTime.getSeconds();
   }
 
-  const str = String(rawTime).trim();
+  const str = String(rawTime)
+    .replace(/[\u202F\u00A0]/g, ' ')
+    .replace(/a\.m\./i, 'AM')
+    .replace(/p\.m\./i, 'PM')
+    .trim();
   if (!str) return null;
 
-  // 12-hour format: "3:08:07 PM" or "3:08 PM"
-  const match12 = str.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)$/i);
+  // 12-hour time: "3:08:07 PM", "3:08 PM", or preceded by a date
+  const match12 = str.match(/(?:^|\s)(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)\b/i);
   if (match12) {
     let hours = Number(match12[1]);
     const minutes = Number(match12[2]);
@@ -612,7 +609,7 @@ function parseTimeSeconds(rawTime) {
     return hours * 3600 + minutes * 60 + seconds;
   }
 
-  // 24-hour format: "15:08:07" or "15:08"
+  // Pure 24-hour time: "15:08:07" or "15:08"
   const match24 = str.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
   if (match24) {
     const hours = Number(match24[1]);
@@ -621,13 +618,133 @@ function parseTimeSeconds(rawTime) {
     return hours * 3600 + minutes * 60 + seconds;
   }
 
-  // ISO timestamp from Apps Script (e.g. "1899-12-30T20:08:07.000Z")
+  // ISO timestamp or JS Date string from Apps Script (e.g. "1899-12-30T20:08:07.000Z")
   const parsed = new Date(str);
   if (!Number.isNaN(parsed.getTime())) {
     return parsed.getHours() * 3600 + parsed.getMinutes() * 60 + parsed.getSeconds();
   }
 
   return null;
+}
+
+function findColumnIndex(headers, candidates, fallbackIndex) {
+  if (!Array.isArray(headers)) return fallbackIndex;
+  const normalized = headers.map((h) => normKey(h));
+  for (const candidate of candidates) {
+    const idx = normalized.indexOf(candidate);
+    if (idx !== -1) return idx;
+  }
+  return fallbackIndex;
+}
+
+function looksLikeHeaderRow(cells) {
+  if (!Array.isArray(cells) || cells.length === 0) return false;
+  const joined = cells.map((c) => normKey(c));
+  const hasHeaderWord = joined.some((k) =>
+    ['date', 'time', 'busname', 'bus', 'arrivaltime'].includes(k)
+  );
+  if (hasHeaderWord) return true;
+
+  // If Col A does NOT parse as a date and Col B does NOT parse as a time,
+  // treat row 0 as a header row rather than data.
+  return parseDateValue(cells[0]) === null && parseTimeSeconds(cells[1]) === null;
+}
+
+function getObjectField(row, normalizedCandidates, fallbackPositionalIndex) {
+  const entries = Object.entries(row);
+  for (const candidate of normalizedCandidates) {
+    const found = entries.find(([k]) => normKey(k) === candidate);
+    if (found !== undefined) return found[1];
+  }
+  // Fallback to column position (Col A = 0, Col B = 1, Col C = 2)
+  const values = Object.values(row);
+  return values[fallbackPositionalIndex];
+}
+
+/**
+ * Normalizes any Apps Script JSON payload shape into an array of
+ * { rawDate, rawTime, rawBus } tuples corresponding to Col A, Col B, Col C.
+ */
+function extractNormalizedRows(payload) {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    if (payload.error || payload.status === 'error' || payload.ok === false || payload.success === false) {
+      throw new Error(payload.error || payload.message || 'Apps Script returned an error');
+    }
+  }
+
+  let headers = null;
+  let rows = null;
+
+  if (Array.isArray(payload)) {
+    rows = payload;
+  } else if (payload && typeof payload === 'object') {
+    if (Array.isArray(payload.headers)) headers = payload.headers;
+    else if (Array.isArray(payload.columns)) headers = payload.columns;
+
+    const preferredKeys = ['rows', 'data', 'values', 'records', 'items', 'result', 'entries', 'sheetData', 'body'];
+    for (const key of preferredKeys) {
+      if (Array.isArray(payload[key])) {
+        rows = payload[key];
+        break;
+      }
+    }
+
+    if (!rows) {
+      for (const [key, val] of Object.entries(payload)) {
+        if (key !== 'headers' && key !== 'columns' && Array.isArray(val)) {
+          rows = val;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { normalizedRows: [], rawCount: 0, sampleRow: null };
+  }
+
+  const normalizedRows = [];
+
+  if (Array.isArray(rows[0])) {
+    // 2D array: either [headers, ...data] or [...data] (when headers came separately or were stripped)
+    let startIdx = 0;
+    let effectiveHeaders = headers;
+
+    if (looksLikeHeaderRow(rows[0])) {
+      effectiveHeaders = rows[0];
+      startIdx = 1;
+    }
+
+    const dateIdx = findColumnIndex(effectiveHeaders, ['date', 'arrivaldate', 'logdate', 'day'], 0);
+    const timeIdx = findColumnIndex(effectiveHeaders, ['time', 'arrivaltime', 'logtime', 'timestamp'], 1);
+    const busIdx = findColumnIndex(effectiveHeaders, ['busname', 'bus', 'name', 'route'], 2);
+
+    for (let i = startIdx; i < rows.length; i += 1) {
+      const cells = rows[i];
+      if (!Array.isArray(cells)) continue;
+      normalizedRows.push({
+        rawDate: cells[dateIdx],
+        rawTime: cells[timeIdx],
+        rawBus: cells[busIdx]
+      });
+    }
+  } else if (rows[0] && typeof rows[0] === 'object') {
+    // Array of row objects
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      normalizedRows.push({
+        rawDate: getObjectField(row, ['date', 'arrivaldate', 'logdate', 'day', 'a', 'cola'], 0),
+        rawTime: getObjectField(row, ['time', 'arrivaltime', 'logtime', 'timestamp', 'b', 'colb'], 1),
+        rawBus: getObjectField(row, ['busname', 'bus', 'name', 'busnumber', 'route', 'c', 'colc'], 2)
+      });
+    }
+  }
+
+  return {
+    normalizedRows,
+    rawCount: rows.length,
+    sampleRow: rows[0]
+  };
 }
 
 function computeMedian(sortedNumbers) {
@@ -644,23 +761,22 @@ function computeMedian(sortedNumbers) {
 /* -------------------------------------------------------------------------- */
 
 function processBusLogs(rawPayload) {
-  const rows = extractRowObjects(rawPayload);
+  const { normalizedRows, rawCount, sampleRow } = extractNormalizedRows(rawPayload);
   const entries = [];
 
-  rows.forEach((row, rowIndex) => {
-    const rawBus = getField(row, ['Bus Name', 'Bus', 'Name']);
-    const busName = cleanBusName(rawBus);
+  normalizedRows.forEach((row, rowIndex) => {
+    const busName = cleanBusName(row.rawBus);
     if (!busName) return;
 
-    const dateInfo = parseDateValue(getField(row, ['Date']));
-    const timeSeconds = parseTimeSeconds(getField(row, ['Time', 'Arrival Time']));
+    const dateInfo = parseDateValue(row.rawDate);
+    const timeSeconds = parseTimeSeconds(row.rawTime);
     if (!dateInfo || timeSeconds === null) return;
 
     entries.push({
       rowIndex,
       busKey: busName.toLowerCase(),
       busName,
-      rawBusName: String(rawBus).trim(),
+      rawBusName: String(row.rawBus).trim(),
       dateKey: dateInfo.key,
       dateDisplay: dateInfo.display,
       timeSeconds,
@@ -694,7 +810,7 @@ function processBusLogs(rawPayload) {
     };
   });
 
-  // Aggregate metrics per unique bus (case-insensitive merge, canonical label)
+  // Aggregate metrics per unique bus (case-insensitive merge)
   const busMap = new Map();
   entries.forEach((entry) => {
     if (!busMap.has(entry.busKey)) {
@@ -710,7 +826,6 @@ function processBusLogs(rawPayload) {
   const buses = Array.from(busMap.values())
     .sort((a, b) => naturalCompare(a.name, b.name))
     .map((bus, index) => {
-      // Ensure consistent display casing across instances
       bus.instances.forEach((inst) => {
         inst.busName = bus.name;
       });
@@ -743,7 +858,8 @@ function processBusLogs(rawPayload) {
     dates,
     buses,
     busByKey,
-    dateByKey
+    dateByKey,
+    diagnostics: { rawCount, sampleRow }
   };
 }
 
@@ -895,9 +1011,17 @@ export async function render(container) {
   /* --------------------------- Summary View ----------------------------- */
 
   function renderSummaryView() {
-    const { buses, dates, entries } = state.data;
+    const { buses, dates, entries, diagnostics } = state.data;
     if (buses.length === 0) {
-      contentEl.innerHTML = `<div class="rbl-card rbl-empty">No valid bus log entries found.</div>`;
+      const sampleJson = diagnostics.sampleRow
+        ? JSON.stringify(diagnostics.sampleRow, null, 2)
+        : 'none';
+      contentEl.innerHTML = `
+        <div class="rbl-card rbl-empty">
+          <p>No valid bus log entries found (received ${diagnostics.rawCount} raw row(s) from the Apps Script).</p>
+          <pre class="rbl-diag">Sample first row:\n${escapeHtml(sampleJson)}</pre>
+        </div>
+      `;
       return;
     }
 
@@ -1061,7 +1185,6 @@ export async function render(container) {
     const activeDate = dates[currentIndex];
     const firstTime = activeDate.entries[0]?.timeSeconds ?? 0;
 
-    // Show newest dates first in dropdown
     const dateOptions = [...dates].reverse();
 
     contentEl.innerHTML = `
@@ -1317,10 +1440,6 @@ export async function render(container) {
     }
 
     const dateIndexMap = new Map(activeDates.map((d, idx) => [d.key, idx]));
-
-    // Build plotted series per checked bus. If a bus was logged multiple times
-    // on the same date, use its earliest arrival for the line point and keep
-    // all same-day instances attached for the hover tooltip.
     const series = [];
     const allPlottedSeconds = [];
 
@@ -1360,10 +1479,9 @@ export async function render(container) {
       return;
     }
 
-    // Compute clean Y-axis time bounds rounded to 5-minute marks
     const rawMin = Math.min(...allPlottedSeconds);
     const rawMax = Math.max(...allPlottedSeconds);
-    const stepBase = rawMax - rawMin > 3600 ? 600 : 300; // 10-min or 5-min ticks
+    const stepBase = rawMax - rawMin > 3600 ? 600 : 300;
     let yMin = Math.floor(rawMin / stepBase) * stepBase;
     let yMax = Math.ceil(rawMax / stepBase) * stepBase;
     if (yMax <= yMin) {
@@ -1387,7 +1505,6 @@ export async function render(container) {
       return pad.top + plotH - ratio * plotH;
     };
 
-    // Y-axis ticks (cap around 8 gridlines)
     let tickStep = stepBase;
     while ((yMax - yMin) / tickStep > 8) {
       tickStep += stepBase;
@@ -1397,7 +1514,6 @@ export async function render(container) {
       yTicks.push(t);
     }
 
-    // X-axis label thinning so labels never collide
     const maxXLabels = 8;
     const xLabelEvery = Math.max(1, Math.ceil(activeDates.length / maxXLabels));
 
@@ -1432,7 +1548,9 @@ export async function render(container) {
     const linesSvg = series
       .map(({ bus, points }) => {
         if (points.length < 2) return '';
-        const polyPoints = points.map((p) => `${getX(p.xIdx).toFixed(1)},${getY(p.timeSeconds).toFixed(1)}`).join(' ');
+        const polyPoints = points
+          .map((p) => `${getX(p.xIdx).toFixed(1)},${getY(p.timeSeconds).toFixed(1)}`)
+          .join(' ');
         return `
           <polyline
             fill="none"
@@ -1569,10 +1687,13 @@ export async function render(container) {
 
     try {
       const { spreadsheetId, tabs } = SHEETS_CONFIG.dismissal;
-      const rawRows = await getSheetRows(spreadsheetId, tabs.busLog);
-      state.data = processBusLogs(rawRows);
+      const rawPayload = await getSheetRows(spreadsheetId, tabs.busLog);
+      state.data = processBusLogs(rawPayload);
 
-      // Initialize filters on first load or when current selections become empty
+      if (state.data.entries.length === 0) {
+        console.warn('[reviewBusLogs] Parsed 0 entries. Raw payload:', rawPayload);
+      }
+
       if (state.data.dates.length > 0) {
         const minDate = state.data.dates[0].key;
         const maxDate = state.data.dates[state.data.dates.length - 1].key;
@@ -1593,8 +1714,7 @@ export async function render(container) {
       subtitleEl.textContent = 'Unable to load Bus Log data.';
       contentEl.innerHTML = `
         <div class="rbl-card rbl-empty">
-          Failed to read the <strong>Bus Log</strong> tab. Check the console or click
-          <strong>Refresh Data</strong> to try again.
+          Failed to read the <strong>Bus Log</strong> tab: ${escapeHtml(error.message || 'Unknown error')}.
         </div>
       `;
     } finally {
