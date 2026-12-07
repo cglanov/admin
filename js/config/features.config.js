@@ -7,15 +7,9 @@ export const FEATURES = [
   },
   {
     id: 'edit-student-roster',
-    label: 'Edit Student Roster',
+    label: 'Manage Student Roster',
     ready: true,
     modulePath: './modules/editStudentRoster.js'
-  },
-  {
-    id: 'student-pickup-change',
-    label: 'Student Pick Up Change',
-    ready: false,
-    modulePath: './modules/studentPickUpChange.js'
   },
   {
     id: 'review-level-2-data',
