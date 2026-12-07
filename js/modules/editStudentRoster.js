@@ -1,6 +1,3 @@
-const CSV_URL =
-  'https://docs.google.com/spreadsheets/d/e/2PACX-1vTco_rV-RVjA2n4Ak4J73IjH5cLcp_Ixeh5HwQPwkNSoGY5AtfBLW8Yq-kb5KvBkTtPpmG1t0fJHxGi/pub?gid=0&single=true&output=csv';
-
 // Separate URLs for Email notifications vs Direct Spreadsheet updates
 const EMAIL_WEB_APP_URL =
   'https://script.google.com/macros/s/AKfycbwzA3HzeNfI-P8ZfgrogNkWiIIScSD8_WViZb8KkAOfb5FddBmE_ybCep23ckf9TvWTMQ/exec';
@@ -210,26 +207,6 @@ function injectStyles() {
   document.head.appendChild(styleTag);
 }
 
-function parseCSVRow(str) {
-  const result = [];
-  let current = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < str.length; i++) {
-    const char = str[i];
-    if (char === '"') {
-      inQuotes = !inQuotes;
-    } else if (char === ',' && !inQuotes) {
-      result.push(current);
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  result.push(current);
-  return result;
-}
-
 export async function render(container) {
   injectStyles();
 
@@ -252,56 +229,51 @@ export async function render(container) {
   container.innerHTML = `<section class="esr-panel" id="esr-root"></section>`;
   const root = container.querySelector('#esr-root');
 
-  // Fetch CSV roster & teacher mappings in background
+  // Fetch roster & teacher mappings directly from the target 'All Students' web app
   async function fetchTeachersData() {
     try {
-      const cacheBusterUrl = `${CSV_URL}&t=${Date.now()}`;
-      const response = await fetch(cacheBusterUrl);
+      const url = `${UPDATE_SPREADSHEET_WEB_APP_URL}?client=classroom&t=${Date.now()}`;
+      const response = await fetch(url);
       if (!response.ok) throw new Error(`HTTP Error ${response.status}`);
 
-      const rawText = await response.text();
-      const cleanData = rawText.replace(/^\uFEFF/, '').trim();
-      const csvRows = cleanData.split(/\r?\n/);
+      const result = await response.json();
+      if (!result.ok || !result.data || !Array.isArray(result.data.students)) {
+        throw new Error(result.error || 'Invalid response from spreadsheet web app.');
+      }
 
       validTeachers = [];
       validStudents = [];
       teacherEmailMap = {};
 
-      for (let i = 1; i < csvRows.length; i++) {
-        const rowStr = csvRows[i].trim();
-        if (!rowStr) continue;
+      for (const s of result.data.students) {
+        const firstName = String(s.first || '').trim();
+        const lastName = String(s.last || '').trim();
+        const fullTeacher = String(s.classInfo || '').trim();
+        const teacherEmail = String(s.teacherEmail || '').trim();
 
-        const cols = parseCSVRow(rowStr);
-        if (cols.length >= 3) {
-          const firstName = cols[0].replace(/^"|"$/g, '').trim();
-          const lastName = cols[1].replace(/^"|"$/g, '').trim();
-          const fullTeacher = cols[2].replace(/^"|"$/g, '').trim();
-          const teacherEmail =
-            cols.length >= 12 ? cols[11].replace(/^"|"$/g, '').trim() : '';
+        if (firstName || lastName) {
+          validStudents.push({ firstName, lastName, teacher: fullTeacher });
+        }
 
-          if (firstName && lastName) {
-            validStudents.push({ firstName, lastName, teacher: fullTeacher });
-          }
+        if (fullTeacher && !validTeachers.includes(fullTeacher)) {
+          validTeachers.push(fullTeacher);
+        }
 
-          if (fullTeacher && !validTeachers.includes(fullTeacher)) {
-            validTeachers.push(fullTeacher);
-            if (teacherEmail) {
-              teacherEmailMap[fullTeacher] = teacherEmail;
-            }
-          }
+        if (fullTeacher && teacherEmail && !teacherEmailMap[fullTeacher]) {
+          teacherEmailMap[fullTeacher] = teacherEmail;
         }
       }
 
+      validTeachers.sort((a, b) => a.localeCompare(b));
       dataLoaded = true;
       loadError = '';
 
-      // If user already opened ADD_STUDENT while loading, populate selects now
       if (currentState === 'ADD_STUDENT') {
         rows.forEach((r) => populateTeacherSelect(r.teacherSelect, r.teacherSelect.value));
         validateAddStudentForm();
       }
     } catch (err) {
-      console.error('Error fetching sheet CSV data:', err);
+      console.error('Error fetching student/teacher data:', err);
       loadError = 'Unable to load student/teacher data from Google Sheets.';
       if (currentState === 'MENU') renderMenu();
     }
@@ -458,6 +430,7 @@ export async function render(container) {
 
       if (first && last && teacher && validTeachers.includes(teacher)) {
         submissionList.push({
+          type: 'ADD_STUDENT',
           firstName: first,
           lastName: last,
           teacher,
@@ -474,13 +447,26 @@ export async function render(container) {
     let successCount = 0;
     for (let i = 0; i < submissionList.length; i++) {
       addStudentStatusEl.textContent = `Submitting record ${i + 1} of ${submissionList.length}...`;
+      const payloadStr = JSON.stringify(submissionList[i]);
+
       try {
-        await fetch(EMAIL_WEB_APP_URL, {
+        // 1. Add row to 'All Students' tab via Spreadsheet Web App
+        const updateSheetReq = fetch(UPDATE_SPREADSHEET_WEB_APP_URL, {
           method: 'POST',
           mode: 'no-cors',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(submissionList[i])
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: payloadStr
         });
+
+        // 2. Send email notification to cglanovsky@crec.org via Web Mail App
+        const sendEmailReq = fetch(EMAIL_WEB_APP_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: payloadStr
+        });
+
+        await Promise.all([updateSheetReq, sendEmailReq]);
         successCount++;
       } catch (err) {
         console.error(`Error submitting record ${i + 1}:`, err);
@@ -488,12 +474,14 @@ export async function render(container) {
     }
 
     if (successCount === submissionList.length) {
-      addStudentStatusEl.textContent = `✓ Successfully submitted ${successCount} record(s)!`;
+      addStudentStatusEl.textContent = `✓ Successfully added ${successCount} student(s) to All Students and sent email notification(s)!`;
       rows.forEach((r) => {
         r.firstNameInput.value = '';
         r.lastNameInput.value = '';
         r.teacherSelect.value = '';
       });
+      // Refresh local roster so newly added students appear immediately
+      fetchTeachersData();
     } else {
       addStudentStatusEl.textContent = `Submitted ${successCount} of ${submissionList.length} record(s).`;
     }
@@ -605,7 +593,6 @@ export async function render(container) {
 
       resultsArea.appendChild(listEl);
 
-      // Pick-up person controls
       const pickupLabel = document.createElement('label');
       pickupLabel.className = 'esr-label';
       pickupLabel.setAttribute('for', 'esr-pickup-person-input');
@@ -665,20 +652,21 @@ export async function render(container) {
             teacher: selectedStudents[i].teacher,
             pickupPerson: newPickupPerson
           };
+          const payloadStr = JSON.stringify(payload);
 
           try {
             const updateSheetReq = fetch(UPDATE_SPREADSHEET_WEB_APP_URL, {
               method: 'POST',
               mode: 'no-cors',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: payloadStr
             });
 
             const sendEmailReq = fetch(EMAIL_WEB_APP_URL, {
               method: 'POST',
               mode: 'no-cors',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: payloadStr
             });
 
             await Promise.all([updateSheetReq, sendEmailReq]);
@@ -712,7 +700,7 @@ export async function render(container) {
     });
   }
 
-  // Initialize view and load CSV data
+  // Initialize view and load roster data
   renderMenu();
   await fetchTeachersData();
 }
