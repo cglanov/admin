@@ -626,7 +626,7 @@ async function fetchRosterGrid() {
 
 /**
  * Renders the dynamic SVG line graph scaled by earliest/latest logged dates (X)
- * and earliest/latest logged times (Y).
+ * and earliest/latest logged times (Y), with separate lines for sign-in and sign-out times.
  */
 function renderLineGraph(chartContainer, logs) {
   if (!logs || logs.length === 0) {
@@ -636,7 +636,7 @@ function renderLineGraph(chartContainer, logs) {
     return;
   }
 
-  // Sort chronologically for the line path
+  // Sort chronologically for the line paths
   const ordered = [...logs].sort((a, b) => a.exactMs - b.exactMs);
 
   // Y-axis bounds: earliest and latest logged time-of-day for this staff member
@@ -710,12 +710,44 @@ function renderLineGraph(chartContainer, logs) {
     entry
   }));
 
-  const polylinePoints = points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const signInPoints = points.filter((p) => p.entry.event === 'SIGNED IN');
+  const signOutPoints = points.filter((p) => p.entry.event === 'SIGNED OUT');
+
+  const toPolylinePoints = (pts) =>
+    pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+
+  const signInLineSvg =
+    signInPoints.length >= 2
+      ? `
+        <polyline
+          fill="none"
+          stroke="#1a7f37"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+          points="${toPolylinePoints(signInPoints)}"
+        />
+      `
+      : '';
+
+  const signOutLineSvg =
+    signOutPoints.length >= 2
+      ? `
+        <polyline
+          fill="none"
+          stroke="#bf8700"
+          stroke-width="2.2"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+          points="${toPolylinePoints(signOutPoints)}"
+        />
+      `
+      : '';
 
   chartContainer.innerHTML = `
     <div class="sil-chart-wrapper">
       <div class="sil-chart-tooltip" id="sil-tooltip"></div>
-      <svg class="sil-chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Logged times line graph">
+      <svg class="sil-chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Logged sign-in and sign-out times line graph">
         ${yTicks
           .map(
             (t) => `
@@ -737,14 +769,8 @@ function renderLineGraph(chartContainer, logs) {
           )
           .join('')}
 
-        <polyline
-          fill="none"
-          stroke="#0969da"
-          stroke-width="2.2"
-          stroke-linejoin="round"
-          stroke-linecap="round"
-          points="${polylinePoints}"
-        />
+        ${signInLineSvg}
+        ${signOutLineSvg}
 
         ${points
           .map((p, idx) => {
