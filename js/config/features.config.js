@@ -17,6 +17,12 @@ export const FEATURES = [
     ready: true,
     url: 'https://cglanov.github.io/level2Analytics/'
   },
+    {
+    id: 'conference_schedules',
+    label: 'Conference Schedules',
+    ready: true,
+    url: 'https://cglanov.github.io/conferences/'
+  },
   {
     id: 'edit-calendar',
     label: 'Edit Calendar',
