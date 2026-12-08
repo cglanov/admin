@@ -32,7 +32,7 @@ export const FEATURES = [
   {
     id: 'review-sign-in-logs',
     label: 'Review Sign-In Logs',
-    ready: false,
+    ready: true,
     modulePath: './modules/reviewSignInLogs.js'
   },
   {
