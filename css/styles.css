@@ -430,3 +430,118 @@ body {
     max-height: 360px;
   }
 }
+
+/* Clickable Staff Rows */
+.staff-table tbody tr.is-clickable {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.staff-table tbody tr.is-clickable:hover,
+.staff-table tbody tr.is-clickable:focus-visible {
+  background: #ddf4ff;
+  outline: none;
+}
+
+/* Danger Button */
+.btn-danger {
+  padding: 0.55rem 1.1rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid #cf222e;
+  background: #cf222e;
+  color: #ffffff;
+}
+
+.btn-danger:hover {
+  background: #a40e26;
+  border-color: #a40e26;
+}
+
+.btn-danger:disabled,
+.btn-primary:disabled,
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Edit Staff Modal */
+.edit-staff-modal {
+  max-width: 500px;
+}
+
+.edit-modal-content {
+  align-items: stretch;
+  text-align: left;
+  gap: 1rem;
+}
+
+.edit-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.icon-close-btn {
+  background: transparent;
+  border: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0.15rem 0.4rem;
+  border-radius: 6px;
+}
+
+.icon-close-btn:hover {
+  background: var(--bg);
+  color: var(--text-main);
+}
+
+.form-notice {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.edit-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.edit-modal-right-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+/* Confirmation Diff Styling */
+.confirm-row.is-changed {
+  background: #fff8c5;
+  margin: 0 -0.9rem;
+  padding: 0.55rem 0.9rem;
+}
+
+.diff-old {
+  color: var(--text-muted);
+  text-decoration: line-through;
+  font-weight: 400;
+}
+
+.diff-arrow {
+  margin: 0 0.35rem;
+  color: var(--text-muted);
+}
+
+.diff-new {
+  color: #116329;
+  font-weight: 700;
+}
