@@ -3,6 +3,11 @@ import { getSheetRows } from '../services/sheetsService.js';
 
 const STYLE_ID = 'review-bus-logs-styles';
 
+// Schedule thresholds (in seconds since midnight)
+const HALF_DAY_CUTOFF_SECONDS = 14 * 3600;             // 2:00 PM
+const HALF_DAY_DISMISSAL_SECONDS = 12 * 3600 + 5 * 60; // 12:05 PM
+const FULL_DAY_DISMISSAL_SECONDS = 15 * 3600 + 5 * 60; // 3:05 PM
+
 const BUS_PALETTE = [
   '#0969da', '#d1242f', '#1a7f37', '#8250df', '#bc4c00',
   '#0e8a8a', '#bf3989', '#6e7781', '#218bff', '#e5534b',
@@ -34,10 +39,53 @@ function injectStyles() {
       gap: 1rem;
     }
 
+    .rbl-header-title-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
     .rbl-header h2 {
       font-size: 1.35rem;
       font-weight: 700;
       color: var(--text-main);
+    }
+
+    .rbl-mode-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.2rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid #b6e3ff;
+      background: #ddf4ff;
+      color: #0969da;
+    }
+
+    .rbl-mode-badge.is-half-day {
+      border-color: #f4c67a;
+      background: #fff8c5;
+      color: #9a6700;
+    }
+
+    .rbl-header-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .rbl-mode-toggle.is-half-day {
+      background: #9a6700;
+      border-color: #9a6700;
+      color: #ffffff;
+    }
+
+    .rbl-mode-toggle.is-half-day:hover {
+      background: #7d5300;
+      border-color: #7d5300;
     }
 
     .rbl-tabs {
@@ -226,7 +274,7 @@ function injectStyles() {
 
     /* Bus Detail Modal */
     .rbl-modal {
-      max-width: 640px;
+      max-width: 700px;
       width: 92%;
       max-height: 85vh;
       overflow: hidden;
@@ -274,8 +322,8 @@ function injectStyles() {
 
     .rbl-modal-summary {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-      gap: 0.6rem;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 0.65rem;
       padding: 0.9rem 1.4rem;
       border-bottom: 1px solid var(--border);
       background: var(--surface);
@@ -289,7 +337,7 @@ function injectStyles() {
     }
 
     .rbl-modal-stat-val {
-      font-size: 0.98rem;
+      font-size: 0.95rem;
       font-weight: 700;
       color: var(--text-main);
     }
@@ -485,6 +533,33 @@ function formatDurationOffset(deltaSeconds) {
   const secs = s % 60;
   if (mins === 0 && secs === 0) return 'First';
   return `+${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
+/**
+ * Determines whether an arrival falls on a half day (before 2:00 PM, dismissal 12:05 PM)
+ * or a full day (at/after 2:00 PM, dismissal 3:05 PM) and returns the offset in seconds.
+ */
+function getDismissalInfo(timeSeconds) {
+  const isHalfDay = timeSeconds < HALF_DAY_CUTOFF_SECONDS;
+  const dismissalSeconds = isHalfDay
+    ? HALF_DAY_DISMISSAL_SECONDS
+    : FULL_DAY_DISMISSAL_SECONDS;
+  return {
+    isHalfDay,
+    dismissalSeconds,
+    offsetSeconds: timeSeconds - dismissalSeconds
+  };
+}
+
+/**
+ * Formats an offset in seconds relative to dismissal as minutes after (or before) dismissal.
+ */
+function formatDismissalOffset(offsetSeconds) {
+  const mins = Math.round(offsetSeconds / 60);
+  if (mins < 0) {
+    return `${Math.abs(mins)} min before dismissal`;
+  }
+  return `${mins} min after dismissal`;
 }
 
 function naturalCompare(a, b) {
@@ -755,31 +830,12 @@ function computeMedian(sortedNumbers) {
 /*  Data Aggregation                                                          */
 /* -------------------------------------------------------------------------- */
 
-function processBusLogs(rawPayload) {
-  const { normalizedRows, rawCount, sampleRow } = extractNormalizedRows(rawPayload);
-  const entries = [];
-
-  normalizedRows.forEach((row, rowIndex) => {
-    const busName = cleanBusName(row.rawBus);
-    if (!busName) return;
-
-    const dateInfo = parseDateValue(row.rawDate);
-    const timeSeconds = parseTimeSeconds(row.rawTime);
-    if (!dateInfo || timeSeconds === null) return;
-
-    entries.push({
-      rowIndex,
-      busKey: busName.toLowerCase(),
-      busName,
-      rawBusName: String(row.rawBus).trim(),
-      dateKey: dateInfo.key,
-      dateDisplay: dateInfo.display,
-      timeSeconds,
-      timeFormatted: formatTime(timeSeconds),
-      rank: 0,
-      totalOnDate: 0
-    });
-  });
+function buildDatasetFromEntries(sourceEntries, busColorMap, diagnostics) {
+  const entries = sourceEntries.map((entry) => ({
+    ...entry,
+    rank: 0,
+    totalOnDate: 0
+  }));
 
   // Group entries by date and assign 1-based arrival order per date
   const entriesByDate = new Map();
@@ -829,17 +885,20 @@ function processBusLogs(rawPayload) {
         (a, b) => a.dateKey.localeCompare(b.dateKey) || a.timeSeconds - b.timeSeconds
       );
       const times = sortedInstances.map((i) => i.timeSeconds).sort((a, b) => a - b);
+      const offsets = sortedInstances.map((i) => i.dismissalOffsetSeconds).sort((a, b) => a - b);
       const ranks = sortedInstances.map((i) => i.rank);
       const avgRank = ranks.reduce((sum, r) => sum + r, 0) / ranks.length;
 
       return {
         key: bus.key,
         name: bus.name,
-        color: getBusColor(index),
+        color: busColorMap.get(bus.key) || getBusColor(index),
         count: sortedInstances.length,
         medianSeconds: computeMedian(times),
         earliestSeconds: times[0],
         latestSeconds: times[times.length - 1],
+        earliestOffsetSeconds: offsets[0],
+        latestOffsetSeconds: offsets[offsets.length - 1],
         avgRank,
         instances: sortedInstances
       };
@@ -854,7 +913,66 @@ function processBusLogs(rawPayload) {
     buses,
     busByKey,
     dateByKey,
-    diagnostics: { rawCount, sampleRow }
+    diagnostics
+  };
+}
+
+function processBusLogs(rawPayload) {
+  const { normalizedRows, rawCount, sampleRow } = extractNormalizedRows(rawPayload);
+  const allEntries = [];
+
+  normalizedRows.forEach((row, rowIndex) => {
+    const busName = cleanBusName(row.rawBus);
+    if (!busName) return;
+
+    const dateInfo = parseDateValue(row.rawDate);
+    const timeSeconds = parseTimeSeconds(row.rawTime);
+    if (!dateInfo || timeSeconds === null) return;
+
+    const { isHalfDay, dismissalSeconds, offsetSeconds } = getDismissalInfo(timeSeconds);
+
+    allEntries.push({
+      rowIndex,
+      busKey: busName.toLowerCase(),
+      busName,
+      rawBusName: String(row.rawBus).trim(),
+      dateKey: dateInfo.key,
+      dateDisplay: dateInfo.display,
+      timeSeconds,
+      timeFormatted: formatTime(timeSeconds),
+      isHalfDay,
+      dismissalSeconds,
+      dismissalOffsetSeconds: offsetSeconds,
+      dismissalOffsetFormatted: formatDismissalOffset(offsetSeconds)
+    });
+  });
+
+  // Assign stable bus colors across both Full Day and Half Day datasets
+  const uniqueBusNames = new Map();
+  allEntries.forEach((entry) => {
+    if (!uniqueBusNames.has(entry.busKey)) {
+      uniqueBusNames.set(entry.busKey, entry.busName);
+    }
+  });
+  const sortedBusKeys = Array.from(uniqueBusNames.entries())
+    .sort((a, b) => naturalCompare(a[1], b[1]))
+    .map(([key]) => key);
+  const busColorMap = new Map(
+    sortedBusKeys.map((key, idx) => [key, getBusColor(idx)])
+  );
+
+  const diagnostics = {
+    rawCount,
+    totalParsedCount: allEntries.length,
+    sampleRow
+  };
+
+  const fullDayEntries = allEntries.filter((e) => !e.isHalfDay);
+  const halfDayEntries = allEntries.filter((e) => e.isHalfDay);
+
+  return {
+    full: buildDatasetFromEntries(fullDayEntries, busColorMap, diagnostics),
+    half: buildDatasetFromEntries(halfDayEntries, busColorMap, diagnostics)
   };
 }
 
@@ -866,7 +984,9 @@ export async function render(container) {
   injectStyles();
 
   const state = {
-    data: null,
+    datasets: null,       // { full, half }
+    data: null,           // active dataset reference
+    dayMode: 'full',      // 'full' (after 2:00 PM) | 'half' (before 2:00 PM)
     activeTab: 'summary', // 'summary' | 'by-date' | 'graph'
     sortCol: 'name',
     sortDir: 'asc',
@@ -880,10 +1000,18 @@ export async function render(container) {
   container.innerHTML = `
     <section class="rbl-module">
       <div class="rbl-header">
-        <div>
+        <div class="rbl-header-title-wrap">
           <h2>Review Bus Logs</h2>
+          <span id="rbl-mode-badge" class="rbl-mode-badge">
+            Full Days (After 2:00 PM &bull; Dismissal 3:05 PM)
+          </span>
         </div>
-        <button id="rbl-refresh-btn" class="btn-secondary" type="button">Refresh Data</button>
+        <div class="rbl-header-actions">
+          <button id="rbl-day-mode-btn" class="btn-secondary rbl-mode-toggle" type="button">
+            View Half Day Data
+          </button>
+          <button id="rbl-refresh-btn" class="btn-secondary" type="button">Refresh Data</button>
+        </div>
       </div>
 
       <nav class="rbl-tabs" role="tablist" aria-label="Bus Log Views">
@@ -910,6 +1038,8 @@ export async function render(container) {
 
   const contentEl = container.querySelector('#rbl-content');
   const refreshBtn = container.querySelector('#rbl-refresh-btn');
+  const dayModeBtn = container.querySelector('#rbl-day-mode-btn');
+  const modeBadgeEl = container.querySelector('#rbl-mode-badge');
   const tabBtns = Array.from(container.querySelectorAll('.rbl-tab-btn'));
   const modalEl = container.querySelector('#rbl-bus-modal');
   const modalContentEl = container.querySelector('#rbl-bus-modal-content');
@@ -924,6 +1054,42 @@ export async function render(container) {
       tabBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
       renderActiveView();
     });
+  });
+
+  function updateDayModeHeader() {
+    const isHalf = state.dayMode === 'half';
+    dayModeBtn.textContent = isHalf ? 'View Full Day Data' : 'View Half Day Data';
+    dayModeBtn.classList.toggle('is-half-day', isHalf);
+    modeBadgeEl.classList.toggle('is-half-day', isHalf);
+    modeBadgeEl.innerHTML = isHalf
+      ? 'Half Days (Before 2:00 PM &bull; Dismissal 12:05 PM)'
+      : 'Full Days (After 2:00 PM &bull; Dismissal 3:05 PM)';
+  }
+
+  function applyActiveDataset() {
+    if (!state.datasets) return;
+    state.data = state.datasets[state.dayMode];
+
+    if (state.data.dates.length > 0) {
+      const minDate = state.data.dates[0].key;
+      const maxDate = state.data.dates[state.data.dates.length - 1].key;
+      state.selectedDateKey = maxDate;
+      state.graphFromDate = minDate;
+      state.graphToDate = maxDate;
+    } else {
+      state.selectedDateKey = '';
+      state.graphFromDate = '';
+      state.graphToDate = '';
+    }
+
+    state.checkedBusKeys = new Set(state.data.buses.map((b) => b.key));
+    updateDayModeHeader();
+  }
+
+  dayModeBtn.addEventListener('click', () => {
+    state.dayMode = state.dayMode === 'full' ? 'half' : 'full';
+    applyActiveDataset();
+    renderActiveView();
   });
 
   refreshBtn.addEventListener('click', () => loadData());
@@ -958,11 +1124,11 @@ export async function render(container) {
         </div>
         <div>
           <div class="rbl-modal-stat-label">Earliest</div>
-          <div class="rbl-modal-stat-val">${formatTime(bus.earliestSeconds)}</div>
+          <div class="rbl-modal-stat-val">${escapeHtml(formatDismissalOffset(bus.earliestOffsetSeconds))}</div>
         </div>
         <div>
           <div class="rbl-modal-stat-label">Latest</div>
-          <div class="rbl-modal-stat-val">${formatTime(bus.latestSeconds)}</div>
+          <div class="rbl-modal-stat-val">${escapeHtml(formatDismissalOffset(bus.latestOffsetSeconds))}</div>
         </div>
       </div>
 
@@ -973,6 +1139,7 @@ export async function render(container) {
               <tr>
                 <th>Date</th>
                 <th>Arrival Time</th>
+                <th>Vs. Dismissal</th>
                 <th>Order on Date</th>
               </tr>
             </thead>
@@ -983,6 +1150,7 @@ export async function render(container) {
                 <tr>
                   <td>${escapeHtml(inst.dateDisplay)}</td>
                   <td>${escapeHtml(inst.timeFormatted)}</td>
+                  <td class="rbl-muted">${escapeHtml(inst.dismissalOffsetFormatted)}</td>
                   <td>
                     <span class="rbl-rank-pill">${formatOrdinal(inst.rank)}</span>
                     <span class="rbl-muted">of ${inst.totalOnDate}</span>
@@ -1006,6 +1174,19 @@ export async function render(container) {
   function renderSummaryView() {
     const { buses, dates, entries, diagnostics } = state.data;
     if (buses.length === 0) {
+      if (diagnostics.totalParsedCount > 0) {
+        const modeDesc =
+          state.dayMode === 'half'
+            ? 'half-day arrivals (before 2:00 PM)'
+            : 'full-day arrivals (after 2:00 PM)';
+        contentEl.innerHTML = `
+          <div class="rbl-card rbl-empty">
+            No ${modeDesc} found in the Bus Log.
+          </div>
+        `;
+        return;
+      }
+
       const sampleJson = diagnostics.sampleRow
         ? JSON.stringify(diagnostics.sampleRow, null, 2)
         : 'none';
@@ -1035,10 +1216,10 @@ export async function render(container) {
           cmp = a.avgRank - b.avgRank;
           break;
         case 'earliest':
-          cmp = a.earliestSeconds - b.earliestSeconds;
+          cmp = a.earliestOffsetSeconds - b.earliestOffsetSeconds;
           break;
         case 'latest':
-          cmp = a.latestSeconds - b.latestSeconds;
+          cmp = a.latestOffsetSeconds - b.latestOffsetSeconds;
           break;
         case 'count':
           cmp = a.count - b.count;
@@ -1119,8 +1300,8 @@ export async function render(container) {
                             <td>
                               <span class="rbl-rank-pill">${avgOrdinal}</span>${avgExact}
                             </td>
-                            <td>${formatTime(bus.earliestSeconds)}</td>
-                            <td>${formatTime(bus.latestSeconds)}</td>
+                            <td>${escapeHtml(formatDismissalOffset(bus.earliestOffsetSeconds))}</td>
+                            <td>${escapeHtml(formatDismissalOffset(bus.latestOffsetSeconds))}</td>
                             <td>${bus.count}</td>
                           </tr>
                         `;
@@ -1166,7 +1347,11 @@ export async function render(container) {
   function renderByDateView() {
     const { dates, busByKey } = state.data;
     if (dates.length === 0) {
-      contentEl.innerHTML = `<div class="rbl-card rbl-empty">No dates found in Bus Log.</div>`;
+      const modeDesc =
+        state.dayMode === 'half'
+          ? 'half-day dates (before 2:00 PM)'
+          : 'full-day dates (after 2:00 PM)';
+      contentEl.innerHTML = `<div class="rbl-card rbl-empty">No ${modeDesc} found in Bus Log.</div>`;
       return;
     }
 
@@ -1276,7 +1461,11 @@ export async function render(container) {
   function renderGraphView() {
     const { dates, buses } = state.data;
     if (dates.length === 0 || buses.length === 0) {
-      contentEl.innerHTML = `<div class="rbl-card rbl-empty">No arrival data available to graph.</div>`;
+      const modeDesc =
+        state.dayMode === 'half'
+          ? 'half-day arrival data (before 2:00 PM)'
+          : 'full-day arrival data (after 2:00 PM)';
+      contentEl.innerHTML = `<div class="rbl-card rbl-empty">No ${modeDesc} available to graph.</div>`;
       return;
     }
 
@@ -1675,27 +1864,19 @@ export async function render(container) {
 
   async function loadData() {
     refreshBtn.disabled = true;
+    dayModeBtn.disabled = true;
     contentEl.innerHTML = `<div class="rbl-card rbl-empty">Loading bus log entries...</div>`;
 
     try {
       const { spreadsheetId, tabs } = SHEETS_CONFIG.dismissal;
       const rawPayload = await getSheetRows(spreadsheetId, tabs.busLog);
-      state.data = processBusLogs(rawPayload);
+      state.datasets = processBusLogs(rawPayload);
 
-      if (state.data.entries.length === 0) {
+      if (state.datasets.full.diagnostics.totalParsedCount === 0) {
         console.warn('[reviewBusLogs] Parsed 0 entries. Raw payload:', rawPayload);
       }
 
-      if (state.data.dates.length > 0) {
-        const minDate = state.data.dates[0].key;
-        const maxDate = state.data.dates[state.data.dates.length - 1].key;
-        state.selectedDateKey = maxDate;
-        state.graphFromDate = minDate;
-        state.graphToDate = maxDate;
-      }
-
-      state.checkedBusKeys = new Set(state.data.buses.map((b) => b.key));
-
+      applyActiveDataset();
       renderActiveView();
     } catch (error) {
       console.error('Failed to load Bus Log data:', error);
@@ -1706,6 +1887,7 @@ export async function render(container) {
       `;
     } finally {
       refreshBtn.disabled = false;
+      dayModeBtn.disabled = false;
     }
   }
 
