@@ -167,3 +167,266 @@ body {
   color: var(--text-muted);
   font-size: 0.95rem;
 }
+
+/* Edit Staff Module */
+.module-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.module-subtitle {
+  color: var(--text-muted);
+  font-size: 0.92rem;
+}
+
+.count-badge {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.25rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.status-banner {
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  margin-bottom: 1.25rem;
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.status-banner.status-success {
+  background: #dafbe1;
+  color: #116329;
+  border: 1px solid #4ac26b;
+}
+
+.status-banner.status-error {
+  background: #ffebe9;
+  color: #cf222e;
+  border: 1px solid #ff8182;
+}
+
+.edit-staff-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.staff-list-card,
+.staff-form-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.staff-list-card {
+  overflow: hidden;
+}
+
+.staff-table-scroll {
+  max-height: 540px;
+  overflow-y: auto;
+}
+
+.staff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.staff-table thead th {
+  position: sticky;
+  top: 0;
+  background: #f6f8fa;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  padding: 0;
+  z-index: 1;
+}
+
+.sort-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.75rem 1rem;
+  background: transparent;
+  border: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.sort-btn:hover {
+  background: #eaeef2;
+}
+
+.sort-btn.is-active {
+  color: var(--accent);
+}
+
+.sort-indicator {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.sort-btn.is-active .sort-indicator {
+  color: var(--accent);
+}
+
+.staff-table tbody td {
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid #eaeef2;
+}
+
+.staff-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.staff-table tbody tr:hover {
+  background: #f6f8fa;
+}
+
+.table-empty {
+  text-align: center;
+  padding: 2rem 1rem !important;
+  color: var(--text-muted);
+}
+
+.table-error {
+  color: #cf222e;
+}
+
+/* Form Card */
+.staff-form-card {
+  padding: 1.5rem;
+}
+
+.staff-form-card h3 {
+  font-size: 1.05rem;
+  margin-bottom: 1.1rem;
+}
+
+.staff-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.form-group label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.form-group input,
+.form-group select {
+  padding: 0.55rem 0.75rem;
+  font-size: 0.92rem;
+  font-family: inherit;
+  color: var(--text-main);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.form-group input:focus,
+.form-group select:focus {
+  outline: 2px solid rgba(9, 105, 218, 0.25);
+  border-color: var(--accent);
+}
+
+.form-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.form-error {
+  color: #cf222e;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.submit-staff-btn {
+  margin-top: 0.35rem;
+  padding: 0.7rem 1rem;
+  letter-spacing: 0.03em;
+}
+
+/* Confirmation Modal */
+.confirm-staff-modal {
+  max-width: 460px;
+}
+
+.confirm-modal-content {
+  align-items: stretch;
+  text-align: left;
+  gap: 1rem;
+}
+
+.confirm-summary-list {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  padding: 0.25rem 0.9rem;
+}
+
+.confirm-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.92rem;
+}
+
+.confirm-row:last-child {
+  border-bottom: none;
+}
+
+.confirm-row dt {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.confirm-row dd {
+  font-weight: 600;
+  color: var(--text-main);
+  text-align: right;
+  word-break: break-word;
+}
+
+.confirm-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+@media (max-width: 820px) {
+  .edit-staff-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .staff-table-scroll {
+    max-height: 360px;
+  }
+}
