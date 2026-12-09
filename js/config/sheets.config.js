@@ -21,9 +21,11 @@ export const SHEETS_CONFIG = {
     }
   },
   calendar: {
+    appsScriptEndpoint:
+      'https://script.google.com/macros/s/AKfycbwhF9onnHwLTMyCCEgmk-cB8kveNegV8665m1GW2EioWxUkZIWhq8zrAHkFXbVcr8UJtg/exec',
     spreadsheetId: '1fZphDSFRd6fS6HdbgSl7atIL5wp1S4M-FygllCWfV7E',
     tabs: {
-      default: 'Sheet1' // Update if your Calendar tab has a custom name
+      masterSchedule: 'master schedule'
     }
   }
 };
