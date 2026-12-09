@@ -2,7 +2,7 @@ export const FEATURES = [
   {
     id: 'edit-staff',
     label: 'Edit Staff',
-    ready: false,
+    ready: true,
     modulePath: './modules/editStaff.js'
   },
   {
