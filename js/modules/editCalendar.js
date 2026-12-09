@@ -53,12 +53,95 @@ function getJuneEndISO(startYear) {
   return `${startYear + 1}-06-30`;
 }
 
+function addDays(date, days) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+}
+
+// weekday: 0 = Sun, 1 = Mon, ..., 6 = Sat; nth: 1-based (1 = first, 2 = second, etc.)
+function getNthWeekdayOfMonth(year, month, weekday, nth) {
+  const firstOfMonth = new Date(year, month, 1);
+  const offset = (weekday - firstOfMonth.getDay() + 7) % 7;
+  return new Date(year, month, 1 + offset + (nth - 1) * 7);
+}
+
+function getLastWeekdayOfMonth(year, month, weekday) {
+  const lastOfMonth = new Date(year, month + 1, 0);
+  const offset = (lastOfMonth.getDay() - weekday + 7) % 7;
+  return new Date(year, month, lastOfMonth.getDate() - offset);
+}
+
+function getDefaultOverrides(startYear) {
+  const overrides = {};
+  const nextYear = startYear + 1;
+
+  function markIfWeekday(date, type) {
+    if (isWeekday(date)) {
+      overrides[toISO(date)] = type;
+    }
+  }
+
+  // 1st Monday in September — No School
+  markIfWeekday(getNthWeekdayOfMonth(startYear, 8, 1, 1), 'noschool');
+
+  // 2nd Monday in October — No School
+  markIfWeekday(getNthWeekdayOfMonth(startYear, 9, 1, 2), 'noschool');
+
+  // 1st Tuesday after the 1st Monday in November — PD Day
+  const firstMonNov = getNthWeekdayOfMonth(startYear, 10, 1, 1);
+  markIfWeekday(addDays(firstMonNov, 1), 'pd');
+
+  // November 11th — No School
+  markIfWeekday(new Date(startYear, 10, 11), 'noschool');
+
+  // 4th Thursday in November + following Friday (No School) & Wednesday before (Half Day)
+  const fourthThuNov = getNthWeekdayOfMonth(startYear, 10, 4, 4);
+  markIfWeekday(addDays(fourthThuNov, -1), 'half');
+  markIfWeekday(fourthThuNov, 'noschool');
+  markIfWeekday(addDays(fourthThuNov, 1), 'noschool');
+
+  // December 24th through January 1st — No School
+  const winterStart = new Date(startYear, 11, 24);
+  const winterEnd = new Date(nextYear, 0, 1);
+  for (let d = new Date(winterStart); d <= winterEnd; d.setDate(d.getDate() + 1)) {
+    markIfWeekday(d, 'noschool');
+  }
+
+  // January 6th — No School
+  markIfWeekday(new Date(nextYear, 0, 6), 'noschool');
+
+  // 3rd Monday in January — No School
+  markIfWeekday(getNthWeekdayOfMonth(nextYear, 0, 1, 3), 'noschool');
+
+  // 3rd Monday in February and the Tuesday following it — No School
+  const thirdMonFeb = getNthWeekdayOfMonth(nextYear, 1, 1, 3);
+  markIfWeekday(thirdMonFeb, 'noschool');
+  markIfWeekday(addDays(thirdMonFeb, 1), 'noschool');
+
+  // Last Monday in May — No School
+  markIfWeekday(getLastWeekdayOfMonth(nextYear, 4, 1), 'noschool');
+
+  // June 19th — No School
+  markIfWeekday(new Date(nextYear, 5, 19), 'noschool');
+
+  return overrides;
+}
+
 // --- Core Schedule Calculation Engine ---
 function computeSchedule(state) {
   const scheduleMap = {};
   const exportList = [];
 
+  // Preview pre-marked holidays/PD/half days even before the First Day is picked
   if (!state.firstDay) {
+    Object.entries(state.overrides || {}).forEach(([iso, override]) => {
+      if (override === 'noschool') {
+        scheduleMap[iso] = { type: 'noschool', label: 'No School' };
+      } else if (override === 'pd') {
+        scheduleMap[iso] = { type: 'pd', label: 'PD Day' };
+      } else if (override === 'half') {
+        scheduleMap[iso] = { type: 'half', label: 'Half Day' };
+      }
+    });
     return { scheduleMap, exportList };
   }
 
@@ -108,7 +191,7 @@ export async function render(container) {
     currentMonthIdx: 0, // 0 = August, 10 = June
     firstDay: null,     // "YYYY-MM-DD"
     lastDay: null,      // "YYYY-MM-DD"
-    overrides: {}       // { "YYYY-MM-DD": "half" | "noschool" | "pd" }
+    overrides: getDefaultOverrides(2026) // { "YYYY-MM-DD": "half" | "noschool" | "pd" }
   };
 
   function getScriptUrl() {
@@ -124,10 +207,17 @@ export async function render(container) {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
+        const startYear = Number(parsed.startYear) || state.startYear;
+        const parsedOverrides =
+          parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {};
+        const hasOverrides = Object.keys(parsedOverrides).length > 0;
+
         state = {
           ...state,
           ...parsed,
-          overrides: parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {}
+          startYear,
+          overrides:
+            parsed.firstDay || hasOverrides ? parsedOverrides : getDefaultOverrides(startYear)
         };
       }
     } catch (err) {
@@ -493,6 +583,15 @@ export async function render(container) {
     syncToGoogleSheet(exportList);
   }
 
+  function restoreDefaultsForRange(startISO, endISO) {
+    const defaults = getDefaultOverrides(state.startYear);
+    Object.entries(defaults).forEach(([k, v]) => {
+      if (k >= startISO && k < endISO && !(k in state.overrides)) {
+        state.overrides[k] = v;
+      }
+    });
+  }
+
   function openDayModal(iso) {
     dayModalTitle.textContent = formatDisplayDate(iso);
     dayModalActions.innerHTML = '';
@@ -503,7 +602,8 @@ export async function render(container) {
       dayModalActions.appendChild(
         makeActionBtn('Set as First Day — Day 1 (Full Day)', () => {
           state.firstDay = iso;
-          state.overrides = {};
+          state.overrides = getDefaultOverrides(state.startYear);
+          delete state.overrides[iso];
           state.lastDay = null;
           commitChange();
         })
@@ -511,7 +611,10 @@ export async function render(container) {
       dayModalActions.appendChild(
         makeActionBtn('Set as First Day — Day A (Half Day)', () => {
           state.firstDay = iso;
-          state.overrides = { [iso]: 'half' };
+          state.overrides = {
+            ...getDefaultOverrides(state.startYear),
+            [iso]: 'half'
+          };
           state.lastDay = null;
           commitChange();
         })
@@ -522,9 +625,11 @@ export async function render(container) {
 
     // Case 2: Clicked a date before the current First Day
     if (iso < state.firstDay) {
+      const prevFirstDay = state.firstDay;
       dayModalSub.textContent = 'This date is before the current First Day of School.';
       dayModalActions.appendChild(
         makeActionBtn('Move First Day Here — Day 1 (Full Day)', () => {
+          restoreDefaultsForRange(iso, prevFirstDay);
           state.firstDay = iso;
           delete state.overrides[iso];
           commitChange();
@@ -532,6 +637,7 @@ export async function render(container) {
       );
       dayModalActions.appendChild(
         makeActionBtn('Move First Day Here — Day A (Half Day)', () => {
+          restoreDefaultsForRange(iso, prevFirstDay);
           state.firstDay = iso;
           state.overrides[iso] = 'half';
           commitChange();
@@ -646,7 +752,7 @@ export async function render(container) {
     state.currentMonthIdx = 0;
     state.firstDay = null;
     state.lastDay = null;
-    state.overrides = {};
+    state.overrides = getDefaultOverrides(state.startYear);
     saveLocalState();
     renderCalendar();
     setSyncStatus('Unsaved (new school year selected)');
@@ -656,7 +762,7 @@ export async function render(container) {
     if (!confirm('Reset the entire calendar for this school year?')) return;
     state.firstDay = null;
     state.lastDay = null;
-    state.overrides = {};
+    state.overrides = getDefaultOverrides(state.startYear);
     commitChange();
   });
 
