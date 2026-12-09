@@ -462,8 +462,8 @@ export async function render(container) {
     formErrorMsg.classList.add('hidden');
     hideBanner();
 
-    const firstName = firstNameInput.value.trim();
-    const lastName = lastNameInput.value.trim();
+    const firstName = firstNameInput.value.trim().toUpperCase();
+    const lastName = lastNameInput.value.trim().toUpperCase();
     const email = emailInput.value.trim().toLowerCase();
     const isCustomRole = roleSelect.value === CUSTOM_ROLE_VALUE;
     const role = isCustomRole ? customRoleInput.value.trim() : roleSelect.value.trim();
