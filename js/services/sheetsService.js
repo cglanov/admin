@@ -47,3 +47,39 @@ export async function addStaffMember(
   if (!response.ok) throw new Error('Error adding new staff member.');
   return response.json();
 }
+
+export async function updateStaffMember(
+  spreadsheetId,
+  originalStaff,
+  updatedStaff,
+  endpoint = SHEETS_CONFIG.staffRoster.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint
+) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'updateStaff',
+      sheetId: spreadsheetId,
+      original: originalStaff,
+      staff: updatedStaff
+    })
+  });
+  if (!response.ok) throw new Error('Error updating staff member.');
+  return response.json();
+}
+
+export async function deleteStaffMember(
+  spreadsheetId,
+  staffIdentifier,
+  endpoint = SHEETS_CONFIG.staffRoster.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint
+) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'deleteStaff',
+      sheetId: spreadsheetId,
+      staff: staffIdentifier
+    })
+  });
+  if (!response.ok) throw new Error('Error deleting staff member.');
+  return response.json();
+}
