@@ -1,5 +1,10 @@
 import { SHEETS_CONFIG } from '../config/sheets.config.js';
-import { getSheetRows, addStaffMember } from '../services/sheetsService.js';
+import {
+  getSheetRows,
+  addStaffMember,
+  updateStaffMember,
+  deleteStaffMember
+} from '../services/sheetsService.js';
 
 const DEFAULT_START_24H = '07:30';
 const DEFAULT_END_24H = '15:30';
@@ -20,7 +25,6 @@ function parseTimeTo24h(raw) {
   const str = String(raw).trim();
   if (!str) return '';
 
-  // Handle ISO date strings returned by Google Sheets for time-formatted cells
   if (/^\d{4}-\d{2}-\d{2}T/.test(str)) {
     const d = new Date(str);
     if (!isNaN(d.getTime())) {
@@ -37,7 +41,6 @@ function parseTimeTo24h(raw) {
     }
   }
 
-  // Handle "7:30 AM", "3:30 PM", "07:30", "15:30:00"
   const match = str.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?$/i);
   if (!match) return '';
 
@@ -95,17 +98,19 @@ function normalizeStaffRows(rawResponse) {
 
   if (!Array.isArray(rows) || rows.length === 0) return [];
 
+  let nextId = 1;
+
   // Object-array fallback
   if (!Array.isArray(rows[0]) && typeof rows[0] === 'object' && rows[0] !== null) {
     return rows
-      .map((obj) => {
+      .map((obj, idx) => {
         const lowerMap = {};
         Object.keys(obj).forEach((k) => {
           lowerMap[k.trim().toLowerCase()] = obj[k];
         });
-        const firstName = String(lowerMap['first name'] ?? lowerMap['firstname'] ?? '').trim();
-        const lastName = String(lowerMap['last name'] ?? lowerMap['lastname'] ?? '').trim();
-        if (!firstName && !lastName) return null;
+        const rawFirst = String(lowerMap['first name'] ?? lowerMap['firstname'] ?? '').trim();
+        const rawLast = String(lowerMap['last name'] ?? lowerMap['lastname'] ?? '').trim();
+        if (!rawFirst && !rawLast) return null;
 
         const startKey = Object.keys(lowerMap).find((k) => k.includes('start'));
         const endKey = Object.keys(lowerMap).find((k) => k.includes('end'));
@@ -113,8 +118,12 @@ function normalizeStaffRows(rawResponse) {
         const roleKey = Object.keys(lowerMap).find((k) => k.includes('role'));
 
         return {
-          firstName,
-          lastName,
+          id: `staff-${nextId++}`,
+          sheetRow: idx + 2,
+          rawFirstName: rawFirst,
+          rawLastName: rawLast,
+          firstName: rawFirst.toUpperCase(),
+          lastName: rawLast.toUpperCase(),
           email: String(emailKey ? lowerMap[emailKey] : '').trim(),
           startTime: parseTimeTo24h(startKey ? lowerMap[startKey] : ''),
           endTime: parseTimeTo24h(endKey ? lowerMap[endKey] : ''),
@@ -134,13 +143,17 @@ function normalizeStaffRows(rawResponse) {
   const parsed = [];
   for (let i = startIdx; i < rows.length; i++) {
     const row = rows[i] || [];
-    const firstName = String(row[0] ?? '').trim();
-    const lastName = String(row[1] ?? '').trim();
-    if (!firstName && !lastName) continue;
+    const rawFirst = String(row[0] ?? '').trim();
+    const rawLast = String(row[1] ?? '').trim();
+    if (!rawFirst && !rawLast) continue;
 
     parsed.push({
-      firstName,
-      lastName,
+      id: `staff-${nextId++}`,
+      sheetRow: i + 1,
+      rawFirstName: rawFirst,
+      rawLastName: rawLast,
+      firstName: rawFirst.toUpperCase(),
+      lastName: rawLast.toUpperCase(),
       email: String(row[2] ?? '').trim(),
       startTime: parseTimeTo24h(row[3]),
       endTime: parseTimeTo24h(row[4]),
@@ -160,7 +173,7 @@ export async function render(container) {
       <div class="module-header">
         <div>
           <h2>Edit Staff</h2>
-          <p class="module-subtitle">View current staff and add new staff members to the roster.</p>
+          <p class="module-subtitle">Click a staff member on the left to edit or delete, or add new staff on the right.</p>
         </div>
         <span id="staff-count-badge" class="count-badge">Loading...</span>
       </div>
@@ -252,23 +265,87 @@ export async function render(container) {
         </div>
       </div>
 
-      <!-- Confirmation Modal -->
+      <!-- Edit / Delete Existing Staff Modal -->
+      <dialog id="edit-staff-modal" class="modal edit-staff-modal">
+        <div class="modal-content edit-modal-content">
+          <div class="edit-modal-header">
+            <h3>Edit Staff Member</h3>
+            <button id="close-edit-modal-x" type="button" class="icon-close-btn" aria-label="Close">&times;</button>
+          </div>
+
+          <form id="edit-staff-form" class="staff-form" novalidate>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="edit-first-name">First Name</label>
+                <input id="edit-first-name" name="firstName" type="text" required autocomplete="off" />
+              </div>
+
+              <div class="form-group">
+                <label for="edit-last-name">Last Name</label>
+                <input id="edit-last-name" name="lastName" type="text" required autocomplete="off" />
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="edit-email">Email</label>
+              <input id="edit-email" name="email" type="email" required autocomplete="off" />
+            </div>
+
+            <div class="form-group">
+              <label for="edit-role">Role</label>
+              <select id="edit-role" name="role" required>
+                <option value="" disabled>Select a role...</option>
+              </select>
+            </div>
+
+            <div id="edit-custom-role-group" class="form-group hidden">
+              <label for="edit-custom-role">Custom Role Name</label>
+              <input id="edit-custom-role" name="customRole" type="text" placeholder="Enter role title" autocomplete="off" />
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="edit-start-time">Start Time</label>
+                <input id="edit-start-time" name="startTime" type="time" required />
+              </div>
+
+              <div class="form-group">
+                <label for="edit-end-time">End Time</label>
+                <input id="edit-end-time" name="endTime" type="time" required />
+              </div>
+            </div>
+
+            <p id="edit-form-error" class="form-error hidden"></p>
+            <p id="edit-form-notice" class="form-notice hidden"></p>
+
+            <div class="edit-modal-actions">
+              <button id="delete-staff-btn" type="button" class="btn-danger">Delete Staff</button>
+              <div class="edit-modal-right-actions">
+                <button id="cancel-edit-btn" type="button" class="btn-secondary">Cancel</button>
+                <button type="submit" class="btn-primary">Save Changes</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </dialog>
+
+      <!-- Shared Confirmation Modal (Add / Edit / Delete) -->
       <dialog id="confirm-staff-modal" class="modal confirm-staff-modal">
         <div class="modal-content confirm-modal-content">
-          <h3>Confirm New Staff Member</h3>
-          <p>Please verify that the following information is accurate before saving:</p>
+          <h3 id="confirm-modal-title">Confirm Action</h3>
+          <p id="confirm-modal-desc">Please verify that the following information is accurate:</p>
           <dl id="confirm-staff-summary" class="confirm-summary-list"></dl>
           <p id="confirm-modal-error" class="form-error hidden"></p>
           <div class="confirm-modal-actions">
             <button id="cancel-confirm-btn" type="button" class="btn-secondary">Cancel</button>
-            <button id="approve-confirm-btn" type="button" class="btn-primary">Confirm &amp; Add Staff</button>
+            <button id="approve-confirm-btn" type="button" class="btn-primary">Confirm</button>
           </div>
         </div>
       </dialog>
     </section>
   `;
 
-  // DOM References
+  // DOM References: Main List & Add Form
   const tableBody = container.querySelector('#staff-table-body');
   const countBadge = container.querySelector('#staff-count-badge');
   const statusBanner = container.querySelector('#staff-status-banner');
@@ -285,7 +362,27 @@ export async function render(container) {
   const endTimeInput = container.querySelector('#staff-end-time');
   const formErrorMsg = container.querySelector('#form-error-msg');
 
+  // DOM References: Edit Modal
+  const editModal = container.querySelector('#edit-staff-modal');
+  const closeEditModalX = container.querySelector('#close-edit-modal-x');
+  const editForm = container.querySelector('#edit-staff-form');
+  const editFirstNameInput = container.querySelector('#edit-first-name');
+  const editLastNameInput = container.querySelector('#edit-last-name');
+  const editEmailInput = container.querySelector('#edit-email');
+  const editRoleSelect = container.querySelector('#edit-role');
+  const editCustomRoleGroup = container.querySelector('#edit-custom-role-group');
+  const editCustomRoleInput = container.querySelector('#edit-custom-role');
+  const editStartTimeInput = container.querySelector('#edit-start-time');
+  const editEndTimeInput = container.querySelector('#edit-end-time');
+  const editFormError = container.querySelector('#edit-form-error');
+  const editFormNotice = container.querySelector('#edit-form-notice');
+  const deleteStaffBtn = container.querySelector('#delete-staff-btn');
+  const cancelEditBtn = container.querySelector('#cancel-edit-btn');
+
+  // DOM References: Confirmation Modal
   const confirmModal = container.querySelector('#confirm-staff-modal');
+  const confirmModalTitle = container.querySelector('#confirm-modal-title');
+  const confirmModalDesc = container.querySelector('#confirm-modal-desc');
   const confirmSummary = container.querySelector('#confirm-staff-summary');
   const confirmModalError = container.querySelector('#confirm-modal-error');
   const cancelConfirmBtn = container.querySelector('#cancel-confirm-btn');
@@ -295,7 +392,8 @@ export async function render(container) {
   let staffList = [];
   let sortState = { key: 'lastName', direction: 'asc' };
   let emailManuallyEdited = false;
-  let pendingStaff = null;
+  let editingPerson = null;
+  let pendingAction = null; // { type: 'add' | 'edit' | 'delete', ... }
 
   function showBanner(message, type = 'success') {
     statusBanner.textContent = message;
@@ -305,6 +403,50 @@ export async function render(container) {
 
   function hideBanner() {
     statusBanner.classList.add('hidden');
+  }
+
+  function getSortedUniqueRoles() {
+    const uniqueRolesMap = new Map();
+    for (const person of staffList) {
+      if (!person.role) continue;
+      const lower = person.role.toLowerCase();
+      if (!uniqueRolesMap.has(lower)) {
+        uniqueRolesMap.set(lower, person.role);
+      }
+    }
+    return [...uniqueRolesMap.values()].sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: 'base' })
+    );
+  }
+
+  function populateRoleDropdowns() {
+    const sortedRoles = getSortedUniqueRoles();
+
+    // 1. Add form role select
+    const prevAddSelection = roleSelect.value;
+    roleSelect.innerHTML = `
+      <option value="" disabled selected>Select a role...</option>
+      ${sortedRoles
+        .map((role) => `<option value="${escapeHtml(role)}">${escapeHtml(role)}</option>`)
+        .join('')}
+      <option value="${CUSTOM_ROLE_VALUE}">Custom Role</option>
+    `;
+    if (prevAddSelection && [...roleSelect.options].some((opt) => opt.value === prevAddSelection)) {
+      roleSelect.value = prevAddSelection;
+    }
+
+    // 2. Edit modal role select
+    const prevEditSelection = editRoleSelect.value;
+    editRoleSelect.innerHTML = `
+      <option value="" disabled>Select a role...</option>
+      ${sortedRoles
+        .map((role) => `<option value="${escapeHtml(role)}">${escapeHtml(role)}</option>`)
+        .join('')}
+      <option value="${CUSTOM_ROLE_VALUE}">Custom Role</option>
+    `;
+    if (prevEditSelection && [...editRoleSelect.options].some((opt) => opt.value === prevEditSelection)) {
+      editRoleSelect.value = prevEditSelection;
+    }
   }
 
   function renderTable() {
@@ -345,7 +487,7 @@ export async function render(container) {
     tableBody.innerHTML = sorted
       .map(
         (person) => `
-          <tr>
+          <tr class="is-clickable" data-staff-id="${escapeHtml(person.id)}" tabindex="0" role="button" aria-label="Edit ${escapeHtml(person.firstName)} ${escapeHtml(person.lastName)}">
             <td>${escapeHtml(person.firstName)}</td>
             <td>${escapeHtml(person.lastName)}</td>
             <td>${escapeHtml(person.role || '—')}</td>
@@ -353,35 +495,6 @@ export async function render(container) {
         `
       )
       .join('');
-  }
-
-  function populateRoleDropdown() {
-    const previousSelection = roleSelect.value;
-    const uniqueRolesMap = new Map();
-
-    for (const person of staffList) {
-      if (!person.role) continue;
-      const lower = person.role.toLowerCase();
-      if (!uniqueRolesMap.has(lower)) {
-        uniqueRolesMap.set(lower, person.role);
-      }
-    }
-
-    const sortedRoles = [...uniqueRolesMap.values()].sort((a, b) =>
-      a.localeCompare(b, undefined, { sensitivity: 'base' })
-    );
-
-    roleSelect.innerHTML = `
-      <option value="" disabled selected>Select a role...</option>
-      ${sortedRoles
-        .map((role) => `<option value="${escapeHtml(role)}">${escapeHtml(role)}</option>`)
-        .join('')}
-      <option value="${CUSTOM_ROLE_VALUE}">Custom Role</option>
-    `;
-
-    if (previousSelection && [...roleSelect.options].some((opt) => opt.value === previousSelection)) {
-      roleSelect.value = previousSelection;
-    }
   }
 
   function autofillTimesForRole(selectedRole) {
@@ -412,6 +525,56 @@ export async function render(container) {
     endTimeInput.value = roleEnd;
   }
 
+  function openEditModalForStaff(person) {
+    editingPerson = person;
+    editFormError.classList.add('hidden');
+    editFormNotice.classList.add('hidden');
+
+    editFirstNameInput.value = person.firstName;
+    editLastNameInput.value = person.lastName;
+    editEmailInput.value = person.email;
+    editStartTimeInput.value = person.startTime || DEFAULT_START_24H;
+    editEndTimeInput.value = person.endTime || DEFAULT_END_24H;
+
+    populateRoleDropdowns();
+    const matchingOption = [...editRoleSelect.options].find(
+      (opt) => opt.value && opt.value !== CUSTOM_ROLE_VALUE && opt.value.toLowerCase() === person.role.toLowerCase()
+    );
+
+    if (matchingOption) {
+      editRoleSelect.value = matchingOption.value;
+      editCustomRoleGroup.classList.add('hidden');
+      editCustomRoleInput.required = false;
+      editCustomRoleInput.value = '';
+    } else if (person.role) {
+      editRoleSelect.value = CUSTOM_ROLE_VALUE;
+      editCustomRoleGroup.classList.remove('hidden');
+      editCustomRoleInput.required = true;
+      editCustomRoleInput.value = person.role;
+    } else {
+      editRoleSelect.value = '';
+      editCustomRoleGroup.classList.add('hidden');
+      editCustomRoleInput.required = false;
+      editCustomRoleInput.value = '';
+    }
+
+    editModal.showModal();
+  }
+
+  function openConfirmDialog({ title, description, summaryHtml, confirmText, isDanger = false }) {
+    confirmModalTitle.textContent = title;
+    confirmModalDesc.textContent = description;
+    confirmSummary.innerHTML = summaryHtml;
+    confirmModalError.classList.add('hidden');
+
+    approveConfirmBtn.disabled = false;
+    cancelConfirmBtn.disabled = false;
+    approveConfirmBtn.textContent = confirmText;
+    approveConfirmBtn.className = isDanger ? 'btn-danger' : 'btn-primary';
+
+    confirmModal.showModal();
+  }
+
   // Event: Sort column clicks
   sortButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -425,7 +588,24 @@ export async function render(container) {
     });
   });
 
-  // Event: Auto-fill email from First + Last Name unless user manually edited it
+  // Event: Click or press Enter/Space on a staff row in the left list
+  tableBody.addEventListener('click', (e) => {
+    const row = e.target.closest('tr[data-staff-id]');
+    if (!row) return;
+    const person = staffList.find((s) => s.id === row.dataset.staffId);
+    if (person) openEditModalForStaff(person);
+  });
+
+  tableBody.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest('tr[data-staff-id]');
+    if (!row) return;
+    e.preventDefault();
+    const person = staffList.find((s) => s.id === row.dataset.staffId);
+    if (person) openEditModalForStaff(person);
+  });
+
+  // Event: Auto-fill email from First + Last Name on Add form unless manually edited
   function handleNameChange() {
     if (!emailManuallyEdited) {
       emailInput.value = buildAutoEmail(firstNameInput.value, lastNameInput.value);
@@ -440,7 +620,7 @@ export async function render(container) {
     emailManuallyEdited = emailInput.value.trim() !== '' && emailInput.value !== expected;
   });
 
-  // Event: Role dropdown change -> toggle custom role & autofill start/end times
+  // Event: Add form Role dropdown change
   roleSelect.addEventListener('change', () => {
     const selected = roleSelect.value;
     if (selected === CUSTOM_ROLE_VALUE) {
@@ -456,7 +636,32 @@ export async function render(container) {
     }
   });
 
-  // Event: Submit form -> validate & open confirmation modal
+  // Event: Edit modal Role dropdown change
+  editRoleSelect.addEventListener('change', () => {
+    if (editRoleSelect.value === CUSTOM_ROLE_VALUE) {
+      editCustomRoleGroup.classList.remove('hidden');
+      editCustomRoleInput.required = true;
+      editCustomRoleInput.focus();
+    } else {
+      editCustomRoleGroup.classList.add('hidden');
+      editCustomRoleInput.required = false;
+      editCustomRoleInput.value = '';
+    }
+  });
+
+  // Event: Close Edit Modal
+  function closeEditModal() {
+    editingPerson = null;
+    editModal.close();
+  }
+
+  closeEditModalX.addEventListener('click', closeEditModal);
+  cancelEditBtn.addEventListener('click', closeEditModal);
+  editModal.addEventListener('click', (e) => {
+    if (e.target === editModal) closeEditModal();
+  });
+
+  // Event: Submit Add New Staff form -> validate & open confirmation modal
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     formErrorMsg.classList.add('hidden');
@@ -485,99 +690,346 @@ export async function render(container) {
     const startTimeFormatted = format24hTo12h(startTime24);
     const endTimeFormatted = format24hTo12h(endTime24);
 
-    pendingStaff = {
-      firstName,
-      lastName,
-      email,
-      role,
-      startTime24,
-      endTime24,
-      startTimeFormatted,
-      endTimeFormatted
+    pendingAction = {
+      type: 'add',
+      staff: {
+        firstName,
+        lastName,
+        email,
+        role,
+        startTime24,
+        endTime24,
+        startTimeFormatted,
+        endTimeFormatted
+      }
     };
 
-    confirmSummary.innerHTML = `
-      <div class="confirm-row"><dt>First Name</dt><dd>${escapeHtml(firstName)}</dd></div>
-      <div class="confirm-row"><dt>Last Name</dt><dd>${escapeHtml(lastName)}</dd></div>
-      <div class="confirm-row"><dt>Email</dt><dd>${escapeHtml(email)}</dd></div>
-      <div class="confirm-row"><dt>Role</dt><dd>${escapeHtml(role)}</dd></div>
-      <div class="confirm-row"><dt>Start Time</dt><dd>${escapeHtml(startTimeFormatted)}</dd></div>
-      <div class="confirm-row"><dt>End Time</dt><dd>${escapeHtml(endTimeFormatted)}</dd></div>
-    `;
-
-    confirmModalError.classList.add('hidden');
-    approveConfirmBtn.disabled = false;
-    approveConfirmBtn.textContent = 'Confirm & Add Staff';
-    confirmModal.showModal();
+    openConfirmDialog({
+      title: 'Confirm New Staff Member',
+      description: 'Please verify that the following information is accurate before saving:',
+      summaryHtml: `
+        <div class="confirm-row"><dt>First Name</dt><dd>${escapeHtml(firstName)}</dd></div>
+        <div class="confirm-row"><dt>Last Name</dt><dd>${escapeHtml(lastName)}</dd></div>
+        <div class="confirm-row"><dt>Email</dt><dd>${escapeHtml(email)}</dd></div>
+        <div class="confirm-row"><dt>Role</dt><dd>${escapeHtml(role)}</dd></div>
+        <div class="confirm-row"><dt>Start Time</dt><dd>${escapeHtml(startTimeFormatted)}</dd></div>
+        <div class="confirm-row"><dt>End Time</dt><dd>${escapeHtml(endTimeFormatted)}</dd></div>
+      `,
+      confirmText: 'Confirm & Add Staff',
+      isDanger: false
+    });
   });
 
-  // Event: Modal Cancel / Backdrop click
+  // Event: Submit Edit Staff form -> only confirm if changes were made
+  editForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!editingPerson) return;
+
+    editFormError.classList.add('hidden');
+    editFormNotice.classList.add('hidden');
+    hideBanner();
+
+    const firstName = editFirstNameInput.value.trim().toUpperCase();
+    const lastName = editLastNameInput.value.trim().toUpperCase();
+    const email = editEmailInput.value.trim().toLowerCase();
+    const isCustomRole = editRoleSelect.value === CUSTOM_ROLE_VALUE;
+    const role = isCustomRole ? editCustomRoleInput.value.trim() : editRoleSelect.value.trim();
+    const startTime24 = editStartTimeInput.value;
+    const endTime24 = editEndTimeInput.value;
+
+    if (!firstName || !lastName || !email || !role || !startTime24 || !endTime24) {
+      editFormError.textContent = 'Please complete all fields before saving.';
+      editFormError.classList.remove('hidden');
+      return;
+    }
+
+    if (!email.includes('@')) {
+      editFormError.textContent = 'Please enter a valid email address.';
+      editFormError.classList.remove('hidden');
+      return;
+    }
+
+    const origStart24 = editingPerson.startTime || DEFAULT_START_24H;
+    const origEnd24 = editingPerson.endTime || DEFAULT_END_24H;
+
+    const firstNameChanged = firstName !== editingPerson.firstName;
+    const lastNameChanged = lastName !== editingPerson.lastName;
+    const emailChanged = email !== editingPerson.email.toLowerCase();
+    const roleChanged = role !== editingPerson.role;
+    const startChanged = startTime24 !== origStart24;
+    const endChanged = endTime24 !== origEnd24;
+
+    const hasAnyChange =
+      firstNameChanged ||
+      lastNameChanged ||
+      emailChanged ||
+      roleChanged ||
+      startChanged ||
+      endChanged;
+
+    if (!hasAnyChange) {
+      editFormNotice.textContent = 'No changes were made.';
+      editFormNotice.classList.remove('hidden');
+      return;
+    }
+
+    const startTimeFormatted = format24hTo12h(startTime24);
+    const endTimeFormatted = format24hTo12h(endTime24);
+    const origStartFormatted = format24hTo12h(origStart24);
+    const origEndFormatted = format24hTo12h(origEnd24);
+
+    function renderDiffRow(label, oldVal, newVal, isChanged) {
+      if (!isChanged) {
+        return `<div class="confirm-row"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(newVal)}</dd></div>`;
+      }
+      return `
+        <div class="confirm-row is-changed">
+          <dt>${escapeHtml(label)}</dt>
+          <dd>
+            <span class="diff-old">${escapeHtml(oldVal || '—')}</span>
+            <span class="diff-arrow">&rarr;</span>
+            <span class="diff-new">${escapeHtml(newVal)}</span>
+          </dd>
+        </div>
+      `;
+    }
+
+    const rosterWillUpdate = firstNameChanged || lastNameChanged;
+    const description = rosterWillUpdate
+      ? `Confirm changes below. Both "${tabs.allStaff}" and "${tabs.roster}" will be updated.`
+      : `Confirm changes below. "${tabs.allStaff}" will be updated ("${tabs.roster}" will remain unchanged since first and last name were not altered).`;
+
+    pendingAction = {
+      type: 'edit',
+      targetId: editingPerson.id,
+      original: {
+        row: editingPerson.sheetRow,
+        firstName: editingPerson.rawFirstName || editingPerson.firstName,
+        lastName: editingPerson.rawLastName || editingPerson.lastName,
+        email: editingPerson.email
+      },
+      updated: {
+        firstName,
+        lastName,
+        email,
+        role,
+        startTime24,
+        endTime24,
+        startTimeFormatted,
+        endTimeFormatted
+      }
+    };
+
+    openConfirmDialog({
+      title: 'Confirm Staff Changes',
+      description,
+      summaryHtml: [
+        renderDiffRow('First Name', editingPerson.firstName, firstName, firstNameChanged),
+        renderDiffRow('Last Name', editingPerson.lastName, lastName, lastNameChanged),
+        renderDiffRow('Email', editingPerson.email, email, emailChanged),
+        renderDiffRow('Role', editingPerson.role, role, roleChanged),
+        renderDiffRow('Start Time', origStartFormatted, startTimeFormatted, startChanged),
+        renderDiffRow('End Time', origEndFormatted, endTimeFormatted, endChanged)
+      ].join(''),
+      confirmText: 'Confirm Changes',
+      isDanger: false
+    });
+  });
+
+  // Event: Click Delete Staff inside Edit Modal -> always ask for confirmation
+  deleteStaffBtn.addEventListener('click', () => {
+    if (!editingPerson) return;
+
+    editFormError.classList.add('hidden');
+    editFormNotice.classList.add('hidden');
+    hideBanner();
+
+    const startFormatted = format24hTo12h(editingPerson.startTime || DEFAULT_START_24H);
+    const endFormatted = format24hTo12h(editingPerson.endTime || DEFAULT_END_24H);
+
+    pendingAction = {
+      type: 'delete',
+      targetId: editingPerson.id,
+      staff: {
+        row: editingPerson.sheetRow,
+        firstName: editingPerson.rawFirstName || editingPerson.firstName,
+        lastName: editingPerson.rawLastName || editingPerson.lastName,
+        displayFirstName: editingPerson.firstName,
+        displayLastName: editingPerson.lastName,
+        email: editingPerson.email
+      }
+    };
+
+    openConfirmDialog({
+      title: 'Confirm Delete Staff Member',
+      description: `Are you sure you want to delete this staff member? They will be removed from both "${tabs.allStaff}" and "${tabs.roster}".`,
+      summaryHtml: `
+        <div class="confirm-row"><dt>First Name</dt><dd>${escapeHtml(editingPerson.firstName)}</dd></div>
+        <div class="confirm-row"><dt>Last Name</dt><dd>${escapeHtml(editingPerson.lastName)}</dd></div>
+        <div class="confirm-row"><dt>Email</dt><dd>${escapeHtml(editingPerson.email || '—')}</dd></div>
+        <div class="confirm-row"><dt>Role</dt><dd>${escapeHtml(editingPerson.role || '—')}</dd></div>
+        <div class="confirm-row"><dt>Hours</dt><dd>${escapeHtml(startFormatted)} – ${escapeHtml(endFormatted)}</dd></div>
+      `,
+      confirmText: 'Confirm & Delete',
+      isDanger: true
+    });
+  });
+
+  // Event: Confirmation Modal Cancel / Backdrop click
   cancelConfirmBtn.addEventListener('click', () => {
+    pendingAction = null;
     confirmModal.close();
   });
 
   confirmModal.addEventListener('click', (e) => {
-    if (e.target === confirmModal) confirmModal.close();
+    if (e.target === confirmModal) {
+      pendingAction = null;
+      confirmModal.close();
+    }
   });
 
-  // Event: Confirm & Save atomically to both 'all staff' (row) and 'Roster' (column)
+  // Event: Execute Confirmed Action (Add / Edit / Delete)
   approveConfirmBtn.addEventListener('click', async () => {
-    if (!pendingStaff) return;
+    if (!pendingAction) return;
+
+    const action = pendingAction;
+    const defaultBtnLabel = approveConfirmBtn.textContent;
 
     approveConfirmBtn.disabled = true;
     cancelConfirmBtn.disabled = true;
-    approveConfirmBtn.textContent = 'Saving...';
+    approveConfirmBtn.textContent = action.type === 'delete' ? 'Deleting...' : 'Saving...';
     confirmModalError.classList.add('hidden');
 
     try {
-      const res = await addStaffMember(
-        spreadsheetId,
-        {
-          firstName: pendingStaff.firstName,
-          lastName: pendingStaff.lastName,
-          email: pendingStaff.email,
-          startTime: pendingStaff.startTimeFormatted,
-          endTime: pendingStaff.endTimeFormatted,
-          role: pendingStaff.role
-        },
-        staffEndpoint
-      );
+      if (action.type === 'add') {
+        const res = await addStaffMember(
+          spreadsheetId,
+          {
+            firstName: action.staff.firstName,
+            lastName: action.staff.lastName,
+            email: action.staff.email,
+            startTime: action.staff.startTimeFormatted,
+            endTime: action.staff.endTimeFormatted,
+            role: action.staff.role
+          },
+          staffEndpoint
+        );
 
-      if (res && res.status === 'error') {
-        throw new Error(res.message || 'Failed to add staff member.');
+        if (res && res.status === 'error') {
+          throw new Error(res.message || 'Failed to add staff member.');
+        }
+
+        staffList.push({
+          id: `staff-${Date.now()}`,
+          sheetRow: res?.row || staffList.length + 2,
+          rawFirstName: action.staff.firstName,
+          rawLastName: action.staff.lastName,
+          firstName: action.staff.firstName,
+          lastName: action.staff.lastName,
+          email: action.staff.email,
+          startTime: action.staff.startTime24,
+          endTime: action.staff.endTime24,
+          role: action.staff.role
+        });
+
+        const addedName = `${action.staff.firstName} ${action.staff.lastName}`;
+        pendingAction = null;
+
+        form.reset();
+        emailManuallyEdited = false;
+        customRoleGroup.classList.add('hidden');
+        customRoleInput.required = false;
+        populateRoleDropdowns();
+        renderTable();
+
+        confirmModal.close();
+        showBanner(`${addedName} has been added to "${tabs.allStaff}" and "${tabs.roster}".`, 'success');
+      } else if (action.type === 'edit') {
+        const res = await updateStaffMember(
+          spreadsheetId,
+          action.original,
+          {
+            firstName: action.updated.firstName,
+            lastName: action.updated.lastName,
+            email: action.updated.email,
+            startTime: action.updated.startTimeFormatted,
+            endTime: action.updated.endTimeFormatted,
+            role: action.updated.role
+          },
+          staffEndpoint
+        );
+
+        if (res && res.status === 'error') {
+          throw new Error(res.message || 'Failed to update staff member.');
+        }
+
+        const targetIdx = staffList.findIndex((s) => s.id === action.targetId);
+        if (targetIdx !== -1) {
+          staffList[targetIdx] = {
+            ...staffList[targetIdx],
+            sheetRow: res?.row || staffList[targetIdx].sheetRow,
+            rawFirstName: action.updated.firstName,
+            rawLastName: action.updated.lastName,
+            firstName: action.updated.firstName,
+            lastName: action.updated.lastName,
+            email: action.updated.email,
+            startTime: action.updated.startTime24,
+            endTime: action.updated.endTime24,
+            role: action.updated.role
+          };
+        }
+
+        const updatedName = `${action.updated.firstName} ${action.updated.lastName}`;
+        const rosterUpdated = Boolean(res?.rosterUpdated);
+        pendingAction = null;
+
+        populateRoleDropdowns();
+        renderTable();
+        confirmModal.close();
+        closeEditModal();
+
+        const bannerMsg = rosterUpdated
+          ? `${updatedName} has been updated on "${tabs.allStaff}" and "${tabs.roster}".`
+          : `${updatedName} has been updated on "${tabs.allStaff}".`;
+        showBanner(bannerMsg, 'success');
+      } else if (action.type === 'delete') {
+        const res = await deleteStaffMember(
+          spreadsheetId,
+          {
+            row: action.staff.row,
+            firstName: action.staff.firstName,
+            lastName: action.staff.lastName,
+            email: action.staff.email
+          },
+          staffEndpoint
+        );
+
+        if (res && res.status === 'error') {
+          throw new Error(res.message || 'Failed to delete staff member.');
+        }
+
+        const deletedRow = res?.deletedRow || action.staff.row;
+        staffList = staffList
+          .filter((s) => s.id !== action.targetId)
+          .map((s) => (deletedRow && s.sheetRow > deletedRow ? { ...s, sheetRow: s.sheetRow - 1 } : s));
+
+        const deletedName = `${action.staff.displayFirstName} ${action.staff.displayLastName}`;
+        pendingAction = null;
+
+        populateRoleDropdowns();
+        renderTable();
+        confirmModal.close();
+        closeEditModal();
+
+        showBanner(`${deletedName} has been deleted from "${tabs.allStaff}" and "${tabs.roster}".`, 'success');
       }
-
-      // Update local state immediately
-      staffList.push({
-        firstName: pendingStaff.firstName,
-        lastName: pendingStaff.lastName,
-        email: pendingStaff.email,
-        startTime: pendingStaff.startTime24,
-        endTime: pendingStaff.endTime24,
-        role: pendingStaff.role
-      });
-
-      const addedName = `${pendingStaff.firstName} ${pendingStaff.lastName}`;
-      pendingStaff = null;
-
-      // Reset form & refresh table + dropdown
-      form.reset();
-      emailManuallyEdited = false;
-      customRoleGroup.classList.add('hidden');
-      customRoleInput.required = false;
-      populateRoleDropdown();
-      renderTable();
-
-      confirmModal.close();
-      showBanner(`${addedName} has been added to "${tabs.allStaff}" and "${tabs.roster}".`, 'success');
     } catch (err) {
-      console.error('Error adding staff member:', err);
-      confirmModalError.textContent = err.message || 'An error occurred while saving. Please try again.';
+      console.error('Error processing staff action:', err);
+      confirmModalError.textContent = err.message || 'An error occurred. Please try again.';
       confirmModalError.classList.remove('hidden');
-    } finally {
       approveConfirmBtn.disabled = false;
       cancelConfirmBtn.disabled = false;
-      approveConfirmBtn.textContent = 'Confirm & Add Staff';
+      approveConfirmBtn.textContent = defaultBtnLabel;
     }
   });
 
@@ -588,7 +1040,7 @@ export async function render(container) {
       throw new Error(rawData.message || 'Failed to load staff data.');
     }
     staffList = normalizeStaffRows(rawData);
-    populateRoleDropdown();
+    populateRoleDropdowns();
     renderTable();
   } catch (err) {
     console.error('Failed to load staff list:', err);
