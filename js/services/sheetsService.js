@@ -83,3 +83,28 @@ export async function deleteStaffMember(
   if (!response.ok) throw new Error('Error deleting staff member.');
   return response.json();
 }
+
+export async function getCalendarSchedule(
+  endpoint = SHEETS_CONFIG.calendar.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint
+) {
+  const url = `${endpoint}?action=getCalendar`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Error loading calendar schedule.');
+  return response.json();
+}
+
+export async function saveCalendarSchedule(
+  entries,
+  endpoint = SHEETS_CONFIG.calendar.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint
+) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'saveCalendar',
+      entries
+    })
+  });
+  if (!response.ok) throw new Error('Error saving calendar schedule.');
+  return response.json();
+}
