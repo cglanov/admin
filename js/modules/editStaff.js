@@ -1,9 +1,5 @@
 import { SHEETS_CONFIG } from '../config/sheets.config.js';
-import {
-  getSheetRows,
-  appendSheetRow,
-  appendSheetColumn
-} from '../services/sheetsService.js';
+import { getSheetRows, addStaffMember } from '../services/sheetsService.js';
 
 const DEFAULT_START_24H = '07:30';
 const DEFAULT_END_24H = '15:30';
@@ -156,6 +152,8 @@ function normalizeStaffRows(rawResponse) {
 
 export async function render(container) {
   const { spreadsheetId, tabs } = SHEETS_CONFIG.staffRoster;
+  const staffEndpoint =
+    SHEETS_CONFIG.staffRoster.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint;
 
   container.innerHTML = `
     <section class="module-panel edit-staff-panel">
@@ -522,7 +520,7 @@ export async function render(container) {
     if (e.target === confirmModal) confirmModal.close();
   });
 
-  // Event: Confirm & Save to both 'all staff' (row) and 'Roster' (column)
+  // Event: Confirm & Save atomically to both 'all staff' (row) and 'Roster' (column)
   approveConfirmBtn.addEventListener('click', async () => {
     if (!pendingStaff) return;
 
@@ -532,29 +530,21 @@ export async function render(container) {
     confirmModalError.classList.add('hidden');
 
     try {
-      // 1. Add new row to 'all staff': A=First, B=Last, C=Email, D=Start, E=End, F=Role
-      const rowRes = await appendSheetRow(spreadsheetId, tabs.allStaff, [
-        pendingStaff.firstName,
-        pendingStaff.lastName,
-        pendingStaff.email,
-        pendingStaff.startTimeFormatted,
-        pendingStaff.endTimeFormatted,
-        pendingStaff.role
-      ]);
+      const res = await addStaffMember(
+        spreadsheetId,
+        {
+          firstName: pendingStaff.firstName,
+          lastName: pendingStaff.lastName,
+          email: pendingStaff.email,
+          startTime: pendingStaff.startTimeFormatted,
+          endTime: pendingStaff.endTimeFormatted,
+          role: pendingStaff.role
+        },
+        staffEndpoint
+      );
 
-      if (rowRes && rowRes.status === 'error') {
-        throw new Error(rowRes.message || 'Failed to add row to "all staff".');
-      }
-
-      // 2. Add new column to 'Roster': Row 1=First, Row 2=Last, Row 3='signed out'
-      const colRes = await appendSheetColumn(spreadsheetId, tabs.roster, [
-        pendingStaff.firstName,
-        pendingStaff.lastName,
-        'signed out'
-      ]);
-
-      if (colRes && colRes.status === 'error') {
-        throw new Error(colRes.message || 'Failed to add column to "Roster".');
+      if (res && res.status === 'error') {
+        throw new Error(res.message || 'Failed to add staff member.');
       }
 
       // Update local state immediately
@@ -593,7 +583,7 @@ export async function render(container) {
 
   // Initial Load
   try {
-    const rawData = await getSheetRows(spreadsheetId, tabs.allStaff);
+    const rawData = await getSheetRows(spreadsheetId, tabs.allStaff, staffEndpoint);
     if (rawData && rawData.status === 'error') {
       throw new Error(rawData.message || 'Failed to load staff data.');
     }
