@@ -21,3 +21,18 @@ export async function appendSheetRow(spreadsheetId, tabName, rowData) {
   if (!response.ok) throw new Error(`Error writing to tab: ${tabName}`);
   return response.json();
 }
+
+export async function appendSheetColumn(spreadsheetId, tabName, colData) {
+  const response = await fetch(SHEETS_CONFIG.appsScriptEndpoint, {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'appendColumn',
+      client: 'classroom',
+      sheetId: spreadsheetId,
+      tab: tabName,
+      data: colData
+    })
+  });
+  if (!response.ok) throw new Error(`Error adding column to tab: ${tabName}`);
+  return response.json();
+}
