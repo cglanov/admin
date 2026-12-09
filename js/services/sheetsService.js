@@ -1,14 +1,23 @@
 import { SHEETS_CONFIG } from '../config/sheets.config.js';
 
-export async function getSheetRows(spreadsheetId, tabName) {
-  const url = `${SHEETS_CONFIG.appsScriptEndpoint}?action=read&client=classroom&sheetId=${encodeURIComponent(spreadsheetId)}&tab=${encodeURIComponent(tabName)}`;
+export async function getSheetRows(
+  spreadsheetId,
+  tabName,
+  endpoint = SHEETS_CONFIG.appsScriptEndpoint
+) {
+  const url = `${endpoint}?action=read&client=classroom&sheetId=${encodeURIComponent(spreadsheetId)}&tab=${encodeURIComponent(tabName)}`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Error reading tab: ${tabName}`);
   return response.json();
 }
 
-export async function appendSheetRow(spreadsheetId, tabName, rowData) {
-  const response = await fetch(SHEETS_CONFIG.appsScriptEndpoint, {
+export async function appendSheetRow(
+  spreadsheetId,
+  tabName,
+  rowData,
+  endpoint = SHEETS_CONFIG.appsScriptEndpoint
+) {
+  const response = await fetch(endpoint, {
     method: 'POST',
     body: JSON.stringify({
       action: 'append',
@@ -22,17 +31,19 @@ export async function appendSheetRow(spreadsheetId, tabName, rowData) {
   return response.json();
 }
 
-export async function appendSheetColumn(spreadsheetId, tabName, colData) {
-  const response = await fetch(SHEETS_CONFIG.appsScriptEndpoint, {
+export async function addStaffMember(
+  spreadsheetId,
+  staffData,
+  endpoint = SHEETS_CONFIG.staffRoster.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint
+) {
+  const response = await fetch(endpoint, {
     method: 'POST',
     body: JSON.stringify({
-      action: 'appendColumn',
-      client: 'classroom',
+      action: 'addStaff',
       sheetId: spreadsheetId,
-      tab: tabName,
-      data: colData
+      staff: staffData
     })
   });
-  if (!response.ok) throw new Error(`Error adding column to tab: ${tabName}`);
+  if (!response.ok) throw new Error('Error adding new staff member.');
   return response.json();
 }
