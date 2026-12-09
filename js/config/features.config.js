@@ -26,7 +26,7 @@ export const FEATURES = [
   {
     id: 'edit-calendar',
     label: 'Edit Calendar',
-    ready: false,
+    ready: true,
     modulePath: './modules/editCalendar.js'
   },
   {
