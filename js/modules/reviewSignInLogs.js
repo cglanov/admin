@@ -1,7 +1,8 @@
 import { SHEETS_CONFIG } from '../config/sheets.config.js';
 
 const STYLE_ELEMENT_ID = 'review-sign-in-logs-styles';
-const LOG_ENTRY_REGEX = /^(SIGNED IN|SIGNED OUT):\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})$/i;
+const LOG_ENTRY_REGEX =
+  /^(SIGNED IN|SIGNED OUT):\s*(\d{4}-\d{2}-\d{2})\s+(\d{1,2}:\d{2}(?::\d{2})?)(?:\s*(am|pm))?$/i;
 
 function injectStyles() {
   const existing = document.getElementById(STYLE_ELEMENT_ID);
@@ -804,19 +805,35 @@ function normalizeNameKey(firstName, lastName) {
   return `${f}|${l}`;
 }
 
-function timeToSeconds(timeStr) {
-  const [hh = '0', mm = '0', ss = '0'] = String(timeStr).split(':');
-  return Number(hh) * 3600 + Number(mm) * 60 + Number(ss);
+function timeToSeconds(timeStr, meridiem = '') {
+  const [rawH = '0', rawM = '0', rawS = '0'] = String(timeStr).split(':');
+  let hh = Number(rawH);
+  const mm = Number(rawM);
+  const ss = Number(rawS);
+  const period = String(meridiem || '').trim().toLowerCase();
+
+  if (period === 'pm' && hh < 12) {
+    hh += 12;
+  } else if (period === 'am' && hh === 12) {
+    hh = 0;
+  }
+
+  return hh * 3600 + mm * 60 + ss;
 }
 
-function formatTime12h(totalSeconds) {
+function formatTime12h(totalSeconds, includeSeconds = false) {
   if (totalSeconds == null || Number.isNaN(totalSeconds)) return null;
   const clamped = Math.max(0, Math.min(86399, Math.round(totalSeconds)));
-  const hours24 = Math.floor(clamped / 3600);
+  const hours24 = Math.floor(clamped / 3600) % 24;
   const minutes = Math.floor((clamped % 3600) / 60);
-  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const seconds = clamped % 60;
+  const period = hours24 >= 12 ? 'pm' : 'am';
   const hours12 = hours24 % 12 || 12;
-  return `${hours12}:${String(minutes).padStart(2, '0')} ${period}`;
+
+  const base = `${hours12}:${String(minutes).padStart(2, '0')}`;
+  return includeSeconds
+    ? `${base}:${String(seconds).padStart(2, '0')} ${period}`
+    : `${base} ${period}`;
 }
 
 function formatDisplayDate(isoDate) {
@@ -855,14 +872,15 @@ function parseLogCell(rawValue) {
 
   const event = match[1].toUpperCase(); // 'SIGNED IN' or 'SIGNED OUT'
   const date = match[2]; // 'YYYY-MM-DD'
-  const time = match[3]; // 'HH:MM:SS'
-  const timeSeconds = timeToSeconds(time);
+  const time = match[3];
+  const meridiem = match[4] || '';
+  const timeSeconds = timeToSeconds(time, meridiem);
   const dateMs = dateToUtcMs(date);
 
   return {
     event,
     date,
-    time,
+    time: formatTime12h(timeSeconds, true),
     timeSeconds,
     dateMs,
     exactMs: dateMs + timeSeconds * 1000
@@ -939,7 +957,7 @@ function buildRoleMapFromRows(rows) {
 
   const normHeader = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-  // Case 1: Array of objects (e.g., Apps Script JSON rows)
+  // Case 1: Array of objects (Apps Script JSON rows)
   if (!Array.isArray(rows[0]) && typeof rows[0] === 'object' && rows[0] !== null) {
     rows.forEach((row) => {
       let firstName = '';
@@ -1087,7 +1105,6 @@ function parseRosterGrid(grid, roleLookup) {
       else bucket.outs.push(parsed);
     }
 
-    // Keep same-day entries ordered chronologically
     logsByDate.forEach((bucket) => {
       bucket.ins.sort((a, b) => a.timeSeconds - b.timeSeconds);
       bucket.outs.sort((a, b) => a.timeSeconds - b.timeSeconds);
@@ -1143,7 +1160,6 @@ export async function render(container) {
     return;
   }
 
-  // Collect all unique logged dates across every staff member
   const allDatesSet = new Set();
   staffList.forEach((person) => {
     person.logsByDate.forEach((_, dateStr) => allDatesSet.add(dateStr));
@@ -1163,8 +1179,8 @@ export async function render(container) {
     rangeEnd: '',
 
     // Independent sort settings for sign-ins and sign-outs
-    // Values: 'time-desc' (Latest -> Earliest), 'time-asc' (Earliest -> Latest),
-    //         'date-desc' (Newest -> Oldest),   'date-asc' (Oldest -> Newest)
+    // 'time-desc' (Latest -> Earliest), 'time-asc' (Earliest -> Latest),
+    // 'date-desc' (Newest -> Oldest),   'date-asc' (Oldest -> Newest)
     signInSort: 'date-desc',
     signOutSort: 'date-desc',
 
@@ -1205,7 +1221,6 @@ export async function render(container) {
     });
   }
 
-  // Pre-select the first staff member in default sorted order
   const initialOrdered = getSortedStaff();
   state.selectedStaffId = initialOrdered[0]?.id ?? staffList[0].id;
 
@@ -1398,7 +1413,7 @@ export async function render(container) {
     const medianSec = computeMedianSeconds(logs);
     const medianFormatted = formatTime12h(medianSec);
 
-    const [activeField, activeDir] = sortMode.split('-'); // 'time'|'date', 'asc'|'desc'
+    const [activeField, activeDir] = sortMode.split('-');
 
     return `
       <div class="sil-card">
@@ -1584,7 +1599,6 @@ export async function render(container) {
       }
     `;
 
-    // Date filter mode buttons
     detailPanelEl.querySelectorAll('[data-filter-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.filterMode;
@@ -1649,7 +1663,6 @@ export async function render(container) {
       });
     }
 
-    // Sort dropdowns (Sign-Ins & Sign-Outs)
     detailPanelEl.querySelectorAll('[data-instance-sort]').forEach((select) => {
       select.addEventListener('change', () => {
         if (select.dataset.instanceSort === 'in') {
@@ -1661,7 +1674,6 @@ export async function render(container) {
       });
     });
 
-    // Clickable Date / Time column headers inside Sign-Ins & Sign-Outs tables
     detailPanelEl.querySelectorAll('[data-col-toggle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const [side, field] = btn.dataset.colToggle.split(':');
