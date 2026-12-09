@@ -1,23 +1,85 @@
 import { SHEETS_CONFIG } from '../config/sheets.config.js';
 
 const STYLE_ELEMENT_ID = 'review-sign-in-logs-styles';
-
 const LOG_ENTRY_REGEX = /^(SIGNED IN|SIGNED OUT):\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}:\d{2})$/i;
 
 function injectStyles() {
-  if (document.getElementById(STYLE_ELEMENT_ID)) return;
+  const existing = document.getElementById(STYLE_ELEMENT_ID);
+  if (existing) existing.remove();
 
   const style = document.createElement('style');
   style.id = STYLE_ELEMENT_ID;
   style.textContent = `
+    .sil-shell {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    /* Top Header & Prominent Action */
+    .sil-topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 1rem 1.25rem;
+      background: var(--surface, #ffffff);
+      border: 1px solid var(--border, #d0d7de);
+      border-radius: var(--radius, 12px);
+      box-shadow: var(--shadow, 0 2px 8px rgba(31, 35, 40, 0.06));
+    }
+
+    .sil-topbar-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      color: var(--text-main, #1f2328);
+      line-height: 1.25;
+    }
+
+    .sil-topbar-sub {
+      font-size: 0.86rem;
+      color: var(--text-muted, #656d76);
+      margin-top: 0.15rem;
+    }
+
+    .sil-see-all-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.55rem;
+      padding: 0.72rem 1.35rem;
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: #ffffff;
+      background: var(--accent, #0969da);
+      border: 1px solid var(--accent, #0969da);
+      border-radius: 9px;
+      cursor: pointer;
+      box-shadow: 0 3px 10px rgba(9, 105, 218, 0.24);
+      transition: background 0.15s ease, transform 0.12s ease, box-shadow 0.15s ease;
+    }
+
+    .sil-see-all-btn:hover {
+      background: var(--accent-hover, #0550ae);
+      transform: translateY(-1px);
+      box-shadow: 0 5px 14px rgba(9, 105, 218, 0.3);
+    }
+
+    .sil-see-all-btn svg {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    /* Main Split Layout */
     .sil-layout {
       display: grid;
-      grid-template-columns: 280px 1fr;
-      gap: 1.5rem;
+      grid-template-columns: minmax(340px, 415px) minmax(0, 1fr);
+      gap: 1.25rem;
       align-items: start;
     }
 
-    @media (max-width: 860px) {
+    @media (max-width: 960px) {
       .sil-layout {
         grid-template-columns: 1fr;
       }
@@ -31,35 +93,44 @@ function injectStyles() {
       overflow: hidden;
     }
 
-    .sil-sidebar {
+    /* Left Staff Directory Panel */
+    .sil-directory {
       display: flex;
       flex-direction: column;
-      max-height: calc(100vh - 150px);
-      min-height: 420px;
+      max-height: calc(100vh - 210px);
+      min-height: 460px;
     }
 
-    .sil-sidebar-header {
-      padding: 1rem;
+    .sil-directory-top {
+      padding: 0.9rem 1rem;
       border-bottom: 1px solid var(--border, #d0d7de);
       background: #fbfcfd;
+      display: flex;
+      flex-direction: column;
+      gap: 0.55rem;
     }
 
-    .sil-sidebar-title {
-      font-size: 0.95rem;
+    .sil-directory-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
       font-weight: 700;
-      margin-bottom: 0.6rem;
-      color: var(--text-main, #1f2328);
+      color: var(--text-muted, #656d76);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
     }
 
     .sil-search-input {
       width: 100%;
-      padding: 0.55rem 0.75rem;
+      padding: 0.55rem 0.78rem;
       font-size: 0.9rem;
+      font-family: inherit;
       border: 1px solid var(--border, #d0d7de);
       border-radius: 8px;
-      outline: none;
       background: var(--surface, #ffffff);
       color: var(--text-main, #1f2328);
+      outline: none;
       transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
 
@@ -68,61 +139,113 @@ function injectStyles() {
       box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.12);
     }
 
-    .sil-staff-list {
+    .sil-staff-scroll {
       overflow-y: auto;
       flex: 1;
-      padding: 0.4rem;
     }
 
-    .sil-staff-item {
+    .sil-staff-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 0.88rem;
+    }
+
+    .sil-staff-table thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #f6f8fa;
+      border-bottom: 1px solid var(--border, #d0d7de);
+      padding: 0;
+      text-align: left;
+    }
+
+    .sil-th-btn {
       width: 100%;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 0.5rem;
-      padding: 0.65rem 0.8rem;
-      margin-bottom: 0.25rem;
-      border: 1px solid transparent;
-      border-radius: 8px;
+      gap: 0.3rem;
+      padding: 0.65rem 0.7rem;
+      border: none;
       background: transparent;
+      font: inherit;
+      font-size: 0.8rem;
+      font-weight: 700;
       color: var(--text-main, #1f2328);
-      font-size: 0.92rem;
-      font-weight: 500;
-      text-align: left;
       cursor: pointer;
-      transition: background 0.12s ease, border-color 0.12s ease;
+      text-align: left;
+      white-space: nowrap;
     }
 
-    .sil-staff-item:hover {
-      background: var(--bg, #f6f8fa);
-    }
-
-    .sil-staff-item.is-active {
-      background: rgba(9, 105, 218, 0.08);
-      border-color: var(--accent, #0969da);
+    .sil-th-btn:hover {
+      background: #eaeef2;
       color: var(--accent, #0969da);
-      font-weight: 600;
     }
 
-    .sil-staff-count {
-      font-size: 0.78rem;
+    .sil-th-btn.is-sorted {
+      color: var(--accent, #0969da);
+    }
+
+    .sil-sort-arrow {
+      font-size: 0.7rem;
       color: var(--text-muted, #656d76);
-      background: var(--bg, #f6f8fa);
-      border: 1px solid var(--border, #d0d7de);
-      border-radius: 999px;
-      padding: 0.1rem 0.5rem;
       flex-shrink: 0;
     }
 
-    .sil-main {
+    .sil-th-btn.is-sorted .sil-sort-arrow {
+      color: var(--accent, #0969da);
+    }
+
+    .sil-staff-table tbody tr {
+      cursor: pointer;
+      border-left: 3px solid transparent;
+      transition: background 0.1s ease;
+    }
+
+    .sil-staff-table tbody tr:hover {
+      background: #f6f8fa;
+    }
+
+    .sil-staff-table tbody tr.is-active {
+      background: #eef6ff;
+      border-left-color: var(--accent, #0969da);
+    }
+
+    .sil-staff-table tbody tr.is-active td {
+      color: var(--accent-hover, #0550ae);
+      font-weight: 600;
+    }
+
+    .sil-staff-table tbody td {
+      padding: 0.62rem 0.7rem;
+      border-bottom: 1px solid #eef1f4;
+      color: var(--text-main, #1f2328);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sil-staff-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .sil-role-cell {
+      color: var(--text-muted, #656d76);
+      font-size: 0.83rem;
+    }
+
+    /* Right Detail Panel */
+    .sil-detail {
       display: flex;
       flex-direction: column;
-      gap: 1.25rem;
+      gap: 1rem;
       min-width: 0;
     }
 
-    .sil-header-bar {
-      padding: 1.1rem 1.4rem;
+    .sil-person-header {
+      padding: 1.05rem 1.25rem;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
@@ -136,10 +259,25 @@ function injectStyles() {
       color: var(--text-main, #1f2328);
     }
 
-    .sil-person-meta {
+    .sil-person-sub {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.2rem;
       font-size: 0.86rem;
       color: var(--text-muted, #656d76);
-      margin-top: 0.15rem;
+    }
+
+    .sil-role-tag {
+      display: inline-block;
+      padding: 0.12rem 0.55rem;
+      border-radius: 999px;
+      background: #f3f4f6;
+      border: 1px solid var(--border, #d0d7de);
+      color: var(--text-main, #1f2328);
+      font-size: 0.78rem;
+      font-weight: 600;
     }
 
     .sil-status-pill {
@@ -148,7 +286,7 @@ function injectStyles() {
       gap: 0.35rem;
       padding: 0.3rem 0.75rem;
       border-radius: 999px;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.03em;
@@ -166,198 +304,186 @@ function injectStyles() {
       border: 1px solid #fae17d;
     }
 
-    /* Chart Card */
-    .sil-chart-card {
-      padding: 1.2rem 1.4rem;
-    }
-
-    .sil-section-header {
+    /* Compact Date Filter Bar */
+    .sil-filter-bar {
+      padding: 0.85rem 1.15rem;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 0.75rem;
-      margin-bottom: 0.9rem;
     }
 
-    .sil-section-title {
-      font-size: 1rem;
-      font-weight: 700;
+    .sil-segmented {
+      display: inline-flex;
+      background: #f3f4f6;
+      border: 1px solid var(--border, #d0d7de);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .sil-seg-btn {
+      padding: 0.38rem 0.72rem;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted, #656d76);
+      cursor: pointer;
+      transition: background 0.12s ease, color 0.12s ease;
+    }
+
+    .sil-seg-btn:hover {
       color: var(--text-main, #1f2328);
     }
 
-    .sil-legend {
+    .sil-seg-btn.is-active {
+      background: var(--surface, #ffffff);
+      color: var(--accent, #0969da);
+      box-shadow: 0 1px 3px rgba(31, 35, 40, 0.1);
+    }
+
+    .sil-date-inputs {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 1rem;
+      gap: 0.55rem;
+    }
+
+    .sil-date-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
       font-size: 0.82rem;
+      font-weight: 600;
       color: var(--text-muted, #656d76);
     }
 
-    .sil-legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.35rem;
+    .sil-date-field input[type="date"] {
+      padding: 0.36rem 0.55rem;
+      font-family: inherit;
+      font-size: 0.84rem;
+      border: 1px solid var(--border, #d0d7de);
+      border-radius: 7px;
+      background: var(--surface, #ffffff);
+      color: var(--text-main, #1f2328);
     }
 
-    .sil-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      display: inline-block;
+    .sil-date-field input[type="date"]:focus {
+      outline: none;
+      border-color: var(--accent, #0969da);
+      box-shadow: 0 0 0 3px rgba(9, 105, 218, 0.12);
     }
 
-    .sil-chart-wrapper {
-      position: relative;
-      width: 100%;
+    .sil-link-btn {
+      background: transparent;
+      border: none;
+      color: var(--accent, #0969da);
+      font: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 0.25rem 0.4rem;
     }
 
-    .sil-chart-svg {
-      width: 100%;
-      height: 270px;
-      display: block;
-      overflow: visible;
+    .sil-link-btn:hover {
+      text-decoration: underline;
     }
 
-    .sil-chart-tooltip {
-      position: absolute;
-      pointer-events: none;
-      background: #1f2328;
-      color: #ffffff;
-      padding: 0.45rem 0.65rem;
-      border-radius: 6px;
-      font-size: 0.8rem;
-      line-height: 1.35;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
-      transform: translate(-50%, -115%);
-      white-space: nowrap;
-      z-index: 10;
-      opacity: 0;
-      transition: opacity 0.1s ease;
-    }
-
-    .sil-chart-tooltip.is-visible {
-      opacity: 1;
-    }
-
-    /* Filter + Table Grid */
-    .sil-lower-grid {
+    /* Paired Sign-In & Sign-Out Columns */
+    .sil-logs-grid {
       display: grid;
-      grid-template-columns: 270px 1fr;
-      gap: 1.25rem;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1rem;
       align-items: start;
     }
 
-    @media (max-width: 1020px) {
-      .sil-lower-grid {
+    @media (max-width: 720px) {
+      .sil-logs-grid {
         grid-template-columns: 1fr;
       }
     }
 
-    /* Calendar Widget */
-    .sil-calendar-card {
-      padding: 1rem;
+    .sil-log-card-head {
+      padding: 0.95rem 1.05rem;
+      border-bottom: 1px solid var(--border, #d0d7de);
+      background: #fbfcfd;
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
     }
 
-    .sil-cal-nav {
+    .sil-log-card-top {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin-bottom: 0.65rem;
+      gap: 0.5rem;
     }
 
-    .sil-cal-month-label {
-      font-size: 0.92rem;
-      font-weight: 700;
-    }
-
-    .sil-cal-nav-btn {
-      border: 1px solid var(--border, #d0d7de);
-      background: var(--surface, #ffffff);
-      border-radius: 6px;
-      width: 28px;
-      height: 28px;
-      cursor: pointer;
-      font-weight: 700;
-      color: var(--text-main, #1f2328);
-    }
-
-    .sil-cal-nav-btn:hover {
-      background: var(--bg, #f6f8fa);
-    }
-
-    .sil-cal-weekdays,
-    .sil-cal-days {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 2px;
-      text-align: center;
-    }
-
-    .sil-cal-weekdays span {
-      font-size: 0.72rem;
-      font-weight: 700;
-      color: var(--text-muted, #656d76);
-      padding-bottom: 0.3rem;
-    }
-
-    .sil-cal-day {
-      position: relative;
-      height: 32px;
-      border: 1px solid transparent;
-      border-radius: 6px;
-      background: transparent;
-      font-size: 0.82rem;
-      color: var(--text-main, #1f2328);
-      cursor: pointer;
-      display: flex;
+    .sil-log-label {
+      display: inline-flex;
       align-items: center;
-      justify-content: center;
-    }
-
-    .sil-cal-day:hover:not(:disabled) {
-      background: var(--bg, #f6f8fa);
-      border-color: var(--border, #d0d7de);
-    }
-
-    .sil-cal-day.is-outside {
-      color: #afb8c1;
-    }
-
-    .sil-cal-day.has-log::after {
-      content: '';
-      position: absolute;
-      bottom: 3px;
-      width: 4px;
-      height: 4px;
-      border-radius: 50%;
-      background: var(--accent, #0969da);
-    }
-
-    .sil-cal-day.is-in-range {
-      background: rgba(9, 105, 218, 0.12);
-    }
-
-    .sil-cal-day.is-selected {
-      background: var(--accent, #0969da);
-      color: #ffffff;
+      gap: 0.45rem;
+      font-size: 0.94rem;
       font-weight: 700;
+      color: var(--text-main, #1f2328);
     }
 
-    .sil-cal-day.is-selected::after {
+    .sil-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .sil-dot-in {
+      background: #1a7f37;
+    }
+
+    .sil-dot-out {
+      background: #bf8700;
+    }
+
+    .sil-count-pill {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--text-muted, #656d76);
+      background: var(--bg, #f6f8fa);
+      border: 1px solid var(--border, #d0d7de);
+      border-radius: 999px;
+      padding: 0.12rem 0.55rem;
+    }
+
+    .sil-median-box {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.65rem 0.8rem;
+      border-radius: 8px;
+      border: 1px solid #e5e9ef;
       background: #ffffff;
     }
 
-    .sil-cal-inputs {
-      margin-top: 0.85rem;
-      padding-top: 0.8rem;
-      border-top: 1px solid var(--border, #d0d7de);
-      display: flex;
-      flex-direction: column;
-      gap: 0.5rem;
+    .sil-median-label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-muted, #656d76);
     }
 
-    .sil-cal-input-row {
+    .sil-median-value {
+      font-size: 1.15rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-main, #1f2328);
+    }
+
+    .sil-sort-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -366,111 +492,302 @@ function injectStyles() {
       color: var(--text-muted, #656d76);
     }
 
-    .sil-cal-input-row input[type="date"] {
-      padding: 0.3rem 0.45rem;
+    .sil-sort-select {
+      flex: 1;
+      max-width: 215px;
+      padding: 0.34rem 0.55rem;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-main, #1f2328);
+      background: #ffffff;
       border: 1px solid var(--border, #d0d7de);
       border-radius: 6px;
-      font-size: 0.8rem;
-      color: var(--text-main, #1f2328);
+      cursor: pointer;
     }
 
-    .sil-clear-btn {
-      margin-top: 0.35rem;
-      width: 100%;
-      padding: 0.4rem 0.65rem;
-      font-size: 0.82rem;
+    .sil-log-table-wrap {
+      max-height: 430px;
+      overflow-y: auto;
     }
 
-    /* Sortable Table */
-    .sil-table-card {
-      overflow-x: auto;
-    }
-
-    .sil-table {
+    .sil-log-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
+      font-variant-numeric: tabular-nums;
     }
 
-    .sil-table th {
-      background: #fbfcfd;
+    .sil-log-table thead th {
+      position: sticky;
+      top: 0;
+      background: #f6f8fa;
       border-bottom: 1px solid var(--border, #d0d7de);
-      text-align: left;
       padding: 0;
-    }
-
-    .sil-sort-btn {
-      width: 100%;
-      padding: 0.75rem 1rem;
-      border: none;
-      background: transparent;
-      font-size: 0.84rem;
-      font-weight: 700;
-      color: var(--text-main, #1f2328);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 0.4rem;
-      cursor: pointer;
       text-align: left;
     }
 
-    .sil-sort-btn:hover {
-      background: var(--bg, #f6f8fa);
-      color: var(--accent, #0969da);
-    }
-
-    .sil-sort-indicator {
-      font-size: 0.75rem;
-      color: var(--text-muted, #656d76);
-    }
-
-    .sil-sort-btn.is-sorted .sil-sort-indicator {
-      color: var(--accent, #0969da);
-    }
-
-    .sil-table td {
-      padding: 0.7rem 1rem;
-      border-bottom: 1px solid #eaeef2;
+    .sil-log-table tbody td {
+      padding: 0.6rem 0.85rem;
+      border-bottom: 1px solid #eef1f4;
       color: var(--text-main, #1f2328);
     }
 
-    .sil-table tbody tr:last-child td {
+    .sil-log-table tbody tr:last-child td {
       border-bottom: none;
     }
 
-    .sil-table tbody tr:hover {
+    .sil-log-table tbody tr:hover {
       background: #f8fafc;
     }
 
-    .sil-event-badge {
+    .sil-weekday {
       display: inline-block;
-      padding: 0.2rem 0.55rem;
-      border-radius: 6px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      letter-spacing: 0.02em;
+      width: 2.3rem;
+      color: var(--text-muted, #656d76);
+      font-size: 0.8rem;
+      font-weight: 600;
     }
 
-    .sil-event-badge.is-in {
-      background: #dafbe1;
-      color: #116329;
+    .sil-time-val {
+      font-weight: 600;
+      white-space: nowrap;
     }
 
-    .sil-event-badge.is-out {
-      background: #fff8c5;
-      color: #7d4e00;
+    .sil-na {
+      color: #adb5bd;
+      font-weight: 400;
     }
 
-    .sil-empty-state {
-      padding: 2rem 1.25rem;
+    .sil-empty {
+      padding: 1.8rem 1rem;
       text-align: center;
       color: var(--text-muted, #656d76);
-      font-size: 0.92rem;
+      font-size: 0.88rem;
+    }
+
+    /* ======================================================
+       Fullscreen Spreadsheet Overlay ("See All Data")
+       ====================================================== */
+    .sil-sheet-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sil-sheet-toolbar {
+      flex-shrink: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.75rem 1.25rem;
+      background: #f6f8fa;
+      border-bottom: 1px solid var(--border, #d0d7de);
+    }
+
+    .sil-sheet-title-group {
+      display: flex;
+      align-items: baseline;
+      gap: 0.75rem;
+    }
+
+    .sil-sheet-title {
+      font-size: 1.08rem;
+      font-weight: 700;
+      color: var(--text-main, #1f2328);
+    }
+
+    .sil-sheet-meta {
+      font-size: 0.82rem;
+      color: var(--text-muted, #656d76);
+    }
+
+    .sil-sheet-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.6rem;
+    }
+
+    .sil-sheet-search {
+      width: 190px;
+      padding: 0.38rem 0.65rem;
+      font-size: 0.84rem;
+      font-family: inherit;
+      border: 1px solid var(--border, #d0d7de);
+      border-radius: 7px;
+      background: #ffffff;
+      color: var(--text-main, #1f2328);
+    }
+
+    .sil-sheet-btn {
+      padding: 0.42rem 0.8rem;
+      font-size: 0.84rem;
+      font-weight: 600;
+      font-family: inherit;
+      border-radius: 7px;
+      border: 1px solid var(--border, #d0d7de);
+      background: #ffffff;
+      color: var(--text-main, #1f2328);
+      cursor: pointer;
+    }
+
+    .sil-sheet-btn:hover {
+      background: #eaeef2;
+    }
+
+    .sil-sheet-close {
+      background: var(--text-main, #1f2328);
+      border-color: var(--text-main, #1f2328);
+      color: #ffffff;
+    }
+
+    .sil-sheet-close:hover {
+      background: #32383f;
+    }
+
+    .sil-sheet-scroll {
+      flex: 1;
+      overflow: auto;
+      position: relative;
+    }
+
+    .sil-sheet-table {
+      border-collapse: separate;
+      border-spacing: 0;
+      width: max-content;
+      min-width: 100%;
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sil-sheet-table th,
+    .sil-sheet-table td {
+      padding: 0.48rem 0.7rem;
+      border-bottom: 1px solid #e5e9ef;
+      border-right: 1px solid #eef1f4;
+      white-space: nowrap;
+      text-align: center;
+      background: #ffffff;
+    }
+
+    /* Sticky Top-Left Corner */
+    .sil-sheet-corner {
+      position: sticky;
+      top: 0;
+      left: 0;
+      z-index: 5;
+      background: #eaeef2 !important;
+      border-right: 2px solid #cbd5e1 !important;
+      border-bottom: 2px solid #cbd5e1 !important;
+      text-align: left !important;
+      font-weight: 700;
+      min-width: 150px;
+      vertical-align: middle;
+    }
+
+    /* Sticky Row 1: Staff Names */
+    .sil-sheet-group-row th {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      height: 46px;
+      box-sizing: border-box;
+      background: #f0f3f7;
+      border-bottom: 1px solid #d0d7de;
+      border-right: 2px solid #cbd5e1;
+      padding: 0.35rem 0.75rem;
+      vertical-align: middle;
+    }
+
+    .sil-sheet-staff-name {
+      display: block;
+      font-weight: 700;
+      font-size: 0.86rem;
+      color: var(--text-main, #1f2328);
+      max-width: 185px;
+      margin: 0 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sil-sheet-staff-role {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--text-muted, #656d76);
+      max-width: 185px;
+      margin: 0 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Sticky Row 2: Sign In / Sign Out subheaders */
+    .sil-sheet-sub-row th {
+      position: sticky;
+      top: 46px;
+      z-index: 3;
+      background: #f8fafc;
+      border-bottom: 2px solid #cbd5e1;
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--text-muted, #656d76);
+      min-width: 86px;
+    }
+
+    .sil-sheet-sub-row th.is-group-end,
+    .sil-sheet-table tbody td.is-group-end {
+      border-right: 2px solid #cbd5e1;
+    }
+
+    /* Sticky Left Date Column */
+    .sil-sheet-date-cell {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: #fbfcfd !important;
+      border-right: 2px solid #cbd5e1 !important;
+      text-align: left !important;
+      font-weight: 600;
+      color: var(--text-main, #1f2328);
+    }
+
+    .sil-sheet-table tbody tr:nth-child(even) td {
+      background: #fafbfc;
+    }
+
+    .sil-sheet-table tbody tr:nth-child(even) .sil-sheet-date-cell {
+      background: #f4f6f9 !important;
+    }
+
+    .sil-sheet-table tbody tr:hover td {
+      background: #eef6ff !important;
+    }
+
+    .sil-sheet-table tbody tr:hover .sil-sheet-date-cell {
+      background: #e1effe !important;
+    }
+
+    .sil-sheet-multi {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      line-height: 1.25;
     }
   `;
   document.head.appendChild(style);
 }
+
+/* =========================================================
+   Formatting & Math Helpers
+   ========================================================= */
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -481,17 +798,47 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function normalizeNameKey(firstName, lastName) {
+  const f = String(firstName ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const l = String(lastName ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return `${f}|${l}`;
+}
+
 function timeToSeconds(timeStr) {
-  const [hh = '0', mm = '0', ss = '0'] = timeStr.split(':');
+  const [hh = '0', mm = '0', ss = '0'] = String(timeStr).split(':');
   return Number(hh) * 3600 + Number(mm) * 60 + Number(ss);
 }
 
-function secondsToTimeLabel(totalSeconds, includeSeconds = false) {
+function formatTime12h(totalSeconds) {
+  if (totalSeconds == null || Number.isNaN(totalSeconds)) return null;
   const clamped = Math.max(0, Math.min(86399, Math.round(totalSeconds)));
-  const hh = String(Math.floor(clamped / 3600)).padStart(2, '0');
-  const mm = String(Math.floor((clamped % 3600) / 60)).padStart(2, '0');
-  const ss = String(clamped % 60).padStart(2, '0');
-  return includeSeconds ? `${hh}:${mm}:${ss}` : `${hh}:${mm}`;
+  const hours24 = Math.floor(clamped / 3600);
+  const minutes = Math.floor((clamped % 3600) / 60);
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  const hours12 = hours24 % 12 || 12;
+  return `${hours12}:${String(minutes).padStart(2, '0')} ${period}`;
+}
+
+function formatDisplayDate(isoDate) {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const weekday = dt.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+  const formatted = dt.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+  return { weekday, formatted };
+}
+
+function computeMedianSeconds(logs) {
+  if (!logs || logs.length === 0) return null;
+  const sorted = logs.map((l) => l.timeSeconds).sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? sorted[mid]
+    : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 function dateToUtcMs(dateStr) {
@@ -507,8 +854,8 @@ function parseLogCell(rawValue) {
   if (!match) return null;
 
   const event = match[1].toUpperCase(); // 'SIGNED IN' or 'SIGNED OUT'
-  const date = match[2]; // 'yyyy-mm-dd'
-  const time = match[3]; // 'hh:mm:ss'
+  const date = match[2]; // 'YYYY-MM-DD'
+  const time = match[3]; // 'HH:MM:SS'
   const timeSeconds = timeToSeconds(time);
   const dateMs = dateToUtcMs(date);
 
@@ -522,93 +869,25 @@ function parseLogCell(rawValue) {
   };
 }
 
-/**
- * Converts the 2D Roster sheet matrix into structured staff objects.
- * Row 0 = First Name, Row 1 = Last Name, Row 2 = Status, Rows 3+ = Sign-In/Out logs.
- */
-function parseRosterGrid(grid) {
-  if (!Array.isArray(grid) || grid.length < 2) return [];
+/* =========================================================
+   Sheet Fetching & Parsing
+   ========================================================= */
 
-  const firstNames = grid[0] || [];
-  const lastNames = grid[1] || [];
-  const statuses = grid[2] || [];
-  const colCount = Math.max(firstNames.length, lastNames.length);
-  const staffList = [];
-
-  for (let c = 0; c < colCount; c++) {
-    const firstName = String(firstNames[c] ?? '').trim();
-    const lastName = String(lastNames[c] ?? '').trim();
-    if (!firstName && !lastName) continue;
-
-    const rawStatus = String(statuses[c] ?? '').trim().toLowerCase();
-    const currentStatus = rawStatus === 'signed in' ? 'signed in' : 'signed out';
-    const logs = [];
-
-    for (let r = 3; r < grid.length; r++) {
-      const cell = grid[r]?.[c];
-      const parsed = parseLogCell(cell);
-      if (parsed) {
-        logs.push(parsed);
-      }
-    }
-
-    staffList.push({
-      id: c,
-      firstName,
-      lastName,
-      fullName: `${firstName} ${lastName}`.trim(),
-      currentStatus,
-      logs
-    });
-  }
-
-  return staffList;
-}
-
-/**
- * Fetches the Roster matrix from Apps Script first, with automatic fallback
- * to Google Sheets' public gviz endpoint (headers=0) so rows 1..N are preserved verbatim.
- */
-async function fetchRosterGrid() {
-  const { appsScriptEndpoint, staffRoster } = SHEETS_CONFIG;
-  const spreadsheetId = staffRoster.spreadsheetId;
-  const rosterTab = staffRoster.tabs.roster;
-
-  // 1. Attempt Apps Script endpoint
-  if (appsScriptEndpoint) {
-    try {
-      const url = new URL(appsScriptEndpoint);
-      url.searchParams.set('action', 'getSignInLogs');
-      url.searchParams.set('spreadsheetId', spreadsheetId);
-      url.searchParams.set('tab', rosterTab);
-
-      const res = await fetch(url.toString());
-      if (res.ok) {
-        const json = await res.json();
-        if (json.status === 'success' && Array.isArray(json.grid)) {
-          return json.grid;
-        }
-      }
-    } catch (err) {
-      console.warn('Apps Script getSignInLogs unavailable, falling back to Google Sheets gviz feed:', err);
-    }
-  }
-
-  // 2. Fallback: Google Sheets Visualization JSON feed with headers=0
+async function fetchGvizGrid(spreadsheetId, tabName) {
   const gvizUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(
     spreadsheetId
-  )}/gviz/tq?tqx=out:json&headers=0&sheet=${encodeURIComponent(rosterTab)}`;
+  )}/gviz/tq?tqx=out:json&headers=0&sheet=${encodeURIComponent(tabName)}`;
 
   const response = await fetch(gvizUrl);
   if (!response.ok) {
-    throw new Error(`Failed to fetch Roster sheet (HTTP ${response.status}).`);
+    throw new Error(`Failed to fetch "${tabName}" sheet (HTTP ${response.status}).`);
   }
 
   const rawText = await response.text();
   const startIdx = rawText.indexOf('{');
   const endIdx = rawText.lastIndexOf('}');
   if (startIdx === -1 || endIdx === -1) {
-    throw new Error('Unexpected response format from Google Sheets.');
+    throw new Error(`Unexpected response format from Google Sheets for "${tabName}".`);
   }
 
   const gvizPayload = JSON.parse(rawText.slice(startIdx, endIdx + 1));
@@ -624,349 +903,214 @@ async function fetchRosterGrid() {
   );
 }
 
-/**
- * Renders the dynamic SVG line graph scaled by earliest/latest logged dates (X)
- * and earliest/latest logged times (Y), with separate lines for sign-in and sign-out times.
- */
-function renderLineGraph(chartContainer, logs) {
-  if (!logs || logs.length === 0) {
-    chartContainer.innerHTML = `
-      <div class="sil-empty-state">No logged times available to graph for this selection.</div>
-    `;
-    return;
-  }
+async function fetchRosterGrid() {
+  const { appsScriptEndpoint, staffRoster } = SHEETS_CONFIG;
+  const spreadsheetId = staffRoster.spreadsheetId;
+  const rosterTab = staffRoster.tabs.roster;
 
-  // Sort chronologically for the line paths
-  const ordered = [...logs].sort((a, b) => a.exactMs - b.exactMs);
+  if (appsScriptEndpoint) {
+    try {
+      const url = new URL(appsScriptEndpoint);
+      url.searchParams.set('action', 'getSignInLogs');
+      url.searchParams.set('spreadsheetId', spreadsheetId);
+      url.searchParams.set('tab', rosterTab);
 
-  // Y-axis bounds: earliest and latest logged time-of-day for this staff member
-  let minTimeSec = Math.min(...ordered.map((l) => l.timeSeconds));
-  let maxTimeSec = Math.max(...ordered.map((l) => l.timeSeconds));
-  if (minTimeSec === maxTimeSec) {
-    minTimeSec = Math.max(0, minTimeSec - 1800);
-    maxTimeSec = Math.min(86399, maxTimeSec + 1800);
-  }
-
-  // X-axis bounds: earliest and latest logged date for this staff member
-  const earliestDateStr = ordered[0].date;
-  const latestDateStr = ordered[ordered.length - 1].date;
-  let minX = ordered[0].exactMs;
-  let maxX = ordered[ordered.length - 1].exactMs;
-  if (minX === maxX) {
-    minX -= 12 * 3600 * 1000;
-    maxX += 12 * 3600 * 1000;
-  }
-
-  const width = 760;
-  const height = 260;
-  const pad = { top: 18, right: 26, bottom: 42, left: 68 };
-  const plotW = width - pad.left - pad.right;
-  const plotH = height - pad.top - pad.bottom;
-
-  const scaleX = (exactMs) =>
-    pad.left + ((exactMs - minX) / (maxX - minX)) * plotW;
-
-  const scaleY = (timeSec) =>
-    pad.top + plotH - ((timeSec - minTimeSec) / (maxTimeSec - minTimeSec)) * plotH;
-
-  // Build Y-axis ticks (5 evenly spaced ticks from earliest to latest logged time)
-  const yTickCount = 4;
-  const yTicks = [];
-  for (let i = 0; i <= yTickCount; i++) {
-    const val = minTimeSec + ((maxTimeSec - minTimeSec) * i) / yTickCount;
-    yTicks.push({
-      y: scaleY(val),
-      label: secondsToTimeLabel(val, true)
-    });
-  }
-
-  // Build X-axis ticks (up to 5 ticks spanning earliestDateStr to latestDateStr)
-  const uniqueDates = [...new Set(ordered.map((l) => l.date))];
-  const xTicks = [];
-  if (uniqueDates.length === 1) {
-    xTicks.push({ x: pad.left + plotW / 2, label: earliestDateStr });
-  } else {
-    const maxLabels = Math.min(5, uniqueDates.length);
-    for (let i = 0; i < maxLabels; i++) {
-      const ratio = i / (maxLabels - 1);
-      const ms = minX + (maxX - minX) * ratio;
-      const d = new Date(ms);
-      const label =
-        i === 0
-          ? earliestDateStr
-          : i === maxLabels - 1
-          ? latestDateStr
-          : d.toISOString().slice(0, 10);
-      xTicks.push({
-        x: pad.left + plotW * ratio,
-        label
-      });
+      const res = await fetch(url.toString());
+      if (res.ok) {
+        const json = await res.json();
+        if (json.status === 'success' && Array.isArray(json.grid)) {
+          return json.grid;
+        }
+      }
+    } catch (err) {
+      console.warn('Apps Script getSignInLogs unavailable, falling back to gviz:', err);
     }
   }
 
-  const points = ordered.map((entry) => ({
-    x: scaleX(entry.exactMs),
-    y: scaleY(entry.timeSeconds),
-    entry
-  }));
+  return fetchGvizGrid(spreadsheetId, rosterTab);
+}
 
-  const signInPoints = points.filter((p) => p.entry.event === 'SIGNED IN');
-  const signOutPoints = points.filter((p) => p.entry.event === 'SIGNED OUT');
+function buildRoleMapFromRows(rows) {
+  const byFullKey = new Map();
+  const byCombinedName = new Map();
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { byFullKey, byCombinedName };
+  }
 
-  const toPolylinePoints = (pts) =>
-    pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  const normHeader = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-  const signInLineSvg =
-    signInPoints.length >= 2
-      ? `
-        <polyline
-          fill="none"
-          stroke="#1a7f37"
-          stroke-width="2.2"
-          stroke-linejoin="round"
-          stroke-linecap="round"
-          points="${toPolylinePoints(signInPoints)}"
-        />
-      `
-      : '';
+  // Case 1: Array of objects (e.g., Apps Script JSON rows)
+  if (!Array.isArray(rows[0]) && typeof rows[0] === 'object' && rows[0] !== null) {
+    rows.forEach((row) => {
+      let firstName = '';
+      let lastName = '';
+      let fullName = '';
+      let role = '';
 
-  const signOutLineSvg =
-    signOutPoints.length >= 2
-      ? `
-        <polyline
-          fill="none"
-          stroke="#bf8700"
-          stroke-width="2.2"
-          stroke-linejoin="round"
-          stroke-linecap="round"
-          points="${toPolylinePoints(signOutPoints)}"
-        />
-      `
-      : '';
+      Object.entries(row).forEach(([k, v]) => {
+        const nk = normHeader(k);
+        const val = String(v ?? '').trim();
+        if (!val) return;
+        if (nk === 'firstname' || nk === 'first') firstName = val;
+        else if (nk === 'lastname' || nk === 'last') lastName = val;
+        else if (nk === 'name' || nk === 'fullname' || nk === 'staffname') fullName = val;
+        else if (nk === 'role' || nk === 'position' || nk === 'title' || nk === 'jobtitle') role = val;
+      });
 
-  chartContainer.innerHTML = `
-    <div class="sil-chart-wrapper">
-      <div class="sil-chart-tooltip" id="sil-tooltip"></div>
-      <svg class="sil-chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Logged sign-in and sign-out times line graph">
-        ${yTicks
-          .map(
-            (t) => `
-          <line x1="${pad.left}" y1="${t.y.toFixed(1)}" x2="${width - pad.right}" y2="${t.y.toFixed(1)}" stroke="#eaeef2" stroke-width="1" />
-          <text x="${pad.left - 10}" y="${(t.y + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="#656d76" font-family="monospace">${t.label}</text>
-        `
-          )
-          .join('')}
-
-        <line x1="${pad.left}" y1="${pad.top}" x2="${pad.left}" y2="${pad.top + plotH}" stroke="#d0d7de" stroke-width="1.2" />
-        <line x1="${pad.left}" y1="${pad.top + plotH}" x2="${width - pad.right}" y2="${pad.top + plotH}" stroke="#d0d7de" stroke-width="1.2" />
-
-        ${xTicks
-          .map(
-            (t) => `
-          <line x1="${t.x.toFixed(1)}" y1="${pad.top + plotH}" x2="${t.x.toFixed(1)}" y2="${pad.top + plotH + 5}" stroke="#8c959f" stroke-width="1" />
-          <text x="${t.x.toFixed(1)}" y="${pad.top + plotH + 20}" text-anchor="middle" font-size="11" fill="#656d76">${t.label}</text>
-        `
-          )
-          .join('')}
-
-        ${signInLineSvg}
-        ${signOutLineSvg}
-
-        ${points
-          .map((p, idx) => {
-            const fill = p.entry.event === 'SIGNED IN' ? '#1a7f37' : '#bf8700';
-            return `
-            <circle
-              class="sil-graph-point"
-              data-idx="${idx}"
-              cx="${p.x.toFixed(1)}"
-              cy="${p.y.toFixed(1)}"
-              r="4.5"
-              fill="${fill}"
-              stroke="#ffffff"
-              stroke-width="1.5"
-              style="cursor: pointer;"
-            />
-          `;
-          })
-          .join('')}
-      </svg>
-    </div>
-  `;
-
-  const wrapper = chartContainer.querySelector('.sil-chart-wrapper');
-  const tooltip = chartContainer.querySelector('#sil-tooltip');
-  const circles = chartContainer.querySelectorAll('.sil-graph-point');
-
-  circles.forEach((circle) => {
-    circle.addEventListener('mouseenter', () => {
-      const idx = Number(circle.dataset.idx);
-      const pt = points[idx];
-      if (!pt) return;
-
-      circle.setAttribute('r', '6.5');
-      tooltip.innerHTML = `
-        <strong>${escapeHtml(pt.entry.event)}</strong><br/>
-        ${escapeHtml(pt.entry.date)} &bull; ${escapeHtml(pt.entry.time)}
-      `;
-
-      const rect = wrapper.getBoundingClientRect();
-      const leftPct = (pt.x / width) * rect.width;
-      const topPct = (pt.y / height) * rect.height;
-      tooltip.style.left = `${leftPct}px`;
-      tooltip.style.top = `${topPct}px`;
-      tooltip.classList.add('is-visible');
+      if (!role) return;
+      if (firstName || lastName) {
+        byFullKey.set(normalizeNameKey(firstName, lastName), role);
+        byCombinedName.set(`${firstName} ${lastName}`.trim().toLowerCase(), role);
+      }
+      if (fullName) {
+        byCombinedName.set(fullName.toLowerCase(), role);
+      }
     });
+    return { byFullKey, byCombinedName };
+  }
 
-    circle.addEventListener('mouseleave', () => {
-      circle.setAttribute('r', '4.5');
-      tooltip.classList.remove('is-visible');
-    });
-  });
+  // Case 2: 2D array (header row + data rows)
+  const headers = (rows[0] || []).map(normHeader);
+  const firstIdx = headers.findIndex((h) => h === 'firstname' || h === 'first');
+  const lastIdx = headers.findIndex((h) => h === 'lastname' || h === 'last');
+  const fullIdx = headers.findIndex((h) => h === 'name' || h === 'fullname' || h === 'staffname');
+  const roleIdx = headers.findIndex((h) => h === 'role' || h === 'position' || h === 'title' || h === 'jobtitle');
+
+  if (roleIdx === -1) return { byFullKey, byCombinedName };
+
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const role = String(r[roleIdx] ?? '').trim();
+    if (!role) continue;
+
+    const firstName = firstIdx !== -1 ? String(r[firstIdx] ?? '').trim() : '';
+    const lastName = lastIdx !== -1 ? String(r[lastIdx] ?? '').trim() : '';
+    const fullName = fullIdx !== -1 ? String(r[fullIdx] ?? '').trim() : '';
+
+    if (firstName || lastName) {
+      byFullKey.set(normalizeNameKey(firstName, lastName), role);
+      byCombinedName.set(`${firstName} ${lastName}`.trim().toLowerCase(), role);
+    }
+    if (fullName) {
+      byCombinedName.set(fullName.toLowerCase(), role);
+    }
+  }
+
+  return { byFullKey, byCombinedName };
+}
+
+async function fetchStaffRoles() {
+  const { appsScriptEndpoint, staffRoster } = SHEETS_CONFIG;
+  const spreadsheetId = staffRoster.spreadsheetId;
+  const allStaffTab = staffRoster.tabs.allStaff;
+
+  const endpointsToTry = [
+    staffRoster.appsScriptEndpoint,
+    appsScriptEndpoint
+  ].filter(Boolean);
+
+  for (const endpoint of endpointsToTry) {
+    try {
+      const url = `${endpoint}?action=read&client=classroom&sheetId=${encodeURIComponent(
+        spreadsheetId
+      )}&tab=${encodeURIComponent(allStaffTab)}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const json = await res.json();
+        const rows = Array.isArray(json)
+          ? json
+          : Array.isArray(json?.data)
+          ? json.data
+          : Array.isArray(json?.rows)
+          ? json.rows
+          : null;
+        if (rows && rows.length > 0) {
+          const map = buildRoleMapFromRows(rows);
+          if (map.byFullKey.size > 0 || map.byCombinedName.size > 0) {
+            return map;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('Apps Script role lookup fallback triggered:', err);
+    }
+  }
+
+  try {
+    const grid = await fetchGvizGrid(spreadsheetId, allStaffTab);
+    return buildRoleMapFromRows(grid);
+  } catch (err) {
+    console.warn('Unable to fetch roles from "all staff" tab:', err);
+    return { byFullKey: new Map(), byCombinedName: new Map() };
+  }
 }
 
 /**
- * Renders the interactive monthly calendar filter widget.
+ * Row 0 = First Name, Row 1 = Last Name, Row 2 = Status, Rows 3+ = Sign-In/Out logs.
  */
-function renderCalendarWidget(container, state, loggedDateSet, onDateRangeChange) {
-  const year = state.calendarYear;
-  const month = state.calendarMonth; // 0-11
-  const monthName = new Date(year, month, 1).toLocaleString('en-US', {
-    month: 'long',
-    year: 'numeric'
-  });
+function parseRosterGrid(grid, roleLookup) {
+  if (!Array.isArray(grid) || grid.length < 2) return [];
 
-  const firstDayOfWeek = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const daysInPrevMonth = new Date(year, month, 0).getDate();
+  const firstNames = grid[0] || [];
+  const lastNames = grid[1] || [];
+  const statuses = grid[2] || [];
+  const colCount = Math.max(firstNames.length, lastNames.length);
+  const staffList = [];
 
-  const cells = [];
+  for (let c = 0; c < colCount; c++) {
+    const firstName = String(firstNames[c] ?? '').trim();
+    const lastName = String(lastNames[c] ?? '').trim();
+    if (!firstName && !lastName) continue;
 
-  // Leading days from previous month
-  for (let i = firstDayOfWeek - 1; i >= 0; i--) {
-    const d = daysInPrevMonth - i;
-    const prevDate = new Date(year, month - 1, d);
-    cells.push({ iso: prevDate.toISOString().slice(0, 10), day: d, outside: true });
-  }
+    const fullName = `${firstName} ${lastName}`.trim();
+    const rawStatus = String(statuses[c] ?? '').trim().toLowerCase();
+    const currentStatus = rawStatus === 'signed in' ? 'signed in' : 'signed out';
 
-  // Current month days
-  for (let d = 1; d <= daysInMonth; d++) {
-    const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    cells.push({ iso, day: d, outside: false });
-  }
+    const role =
+      roleLookup.byFullKey.get(normalizeNameKey(firstName, lastName)) ||
+      roleLookup.byCombinedName.get(fullName.toLowerCase()) ||
+      '';
 
-  // Trailing days to fill 35 or 42 grid slots
-  const totalSlots = cells.length <= 35 ? 35 : 42;
-  let nextDay = 1;
-  while (cells.length < totalSlots) {
-    const nextDate = new Date(year, month + 1, nextDay);
-    cells.push({ iso: nextDate.toISOString().slice(0, 10), day: nextDay, outside: true });
-    nextDay++;
-  }
+    const logs = [];
+    const logsByDate = new Map();
 
-  container.innerHTML = `
-    <div class="sil-cal-nav">
-      <button type="button" class="sil-cal-nav-btn" data-cal-nav="-1" aria-label="Previous Month">&lsaquo;</button>
-      <span class="sil-cal-month-label">${escapeHtml(monthName)}</span>
-      <button type="button" class="sil-cal-nav-btn" data-cal-nav="1" aria-label="Next Month">&rsaquo;</button>
-    </div>
+    for (let r = 3; r < grid.length; r++) {
+      const parsed = parseLogCell(grid[r]?.[c]);
+      if (!parsed) continue;
+      logs.push(parsed);
 
-    <div class="sil-cal-weekdays">
-      <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
-    </div>
-
-    <div class="sil-cal-days">
-      ${cells
-        .map((cell) => {
-          const hasLog = loggedDateSet.has(cell.iso);
-          const isStart = state.filterStartDate === cell.iso;
-          const isEnd = state.filterEndDate === cell.iso;
-          const isSelected = isStart || isEnd;
-          const isInRange =
-            state.filterStartDate &&
-            state.filterEndDate &&
-            cell.iso > state.filterStartDate &&
-            cell.iso < state.filterEndDate;
-
-          const classes = [
-            'sil-cal-day',
-            cell.outside ? 'is-outside' : '',
-            hasLog ? 'has-log' : '',
-            isInRange ? 'is-in-range' : '',
-            isSelected ? 'is-selected' : ''
-          ]
-            .filter(Boolean)
-            .join(' ');
-
-          return `<button type="button" class="${classes}" data-date="${cell.iso}">${cell.day}</button>`;
-        })
-        .join('')}
-    </div>
-
-    <div class="sil-cal-inputs">
-      <div class="sil-cal-input-row">
-        <label for="sil-date-from">From</label>
-        <input type="date" id="sil-date-from" value="${escapeHtml(state.filterStartDate)}" />
-      </div>
-      <div class="sil-cal-input-row">
-        <label for="sil-date-to">To</label>
-        <input type="date" id="sil-date-to" value="${escapeHtml(state.filterEndDate)}" />
-      </div>
-      <button type="button" class="btn-secondary sil-clear-btn" id="sil-clear-dates">
-        Show All Dates
-      </button>
-    </div>
-  `;
-
-  container.querySelectorAll('[data-cal-nav]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const delta = Number(btn.dataset.calNav);
-      const updated = new Date(state.calendarYear, state.calendarMonth + delta, 1);
-      state.calendarYear = updated.getFullYear();
-      state.calendarMonth = updated.getMonth();
-      renderCalendarWidget(container, state, loggedDateSet, onDateRangeChange);
-    });
-  });
-
-  container.querySelectorAll('[data-date]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const clicked = btn.dataset.date;
-      if (!state.filterStartDate || (state.filterStartDate && state.filterEndDate && state.filterStartDate !== state.filterEndDate)) {
-        // Start a new single-day selection
-        onDateRangeChange(clicked, clicked);
-      } else if (clicked === state.filterStartDate) {
-        // Clicking the already-selected single date clears filter
-        onDateRangeChange('', '');
-      } else {
-        // Complete a range selection
-        const [start, end] = clicked < state.filterStartDate
-          ? [clicked, state.filterStartDate]
-          : [state.filterStartDate, clicked];
-        onDateRangeChange(start, end);
+      if (!logsByDate.has(parsed.date)) {
+        logsByDate.set(parsed.date, { ins: [], outs: [] });
       }
+      const bucket = logsByDate.get(parsed.date);
+      if (parsed.event === 'SIGNED IN') bucket.ins.push(parsed);
+      else bucket.outs.push(parsed);
+    }
+
+    // Keep same-day entries ordered chronologically
+    logsByDate.forEach((bucket) => {
+      bucket.ins.sort((a, b) => a.timeSeconds - b.timeSeconds);
+      bucket.outs.sort((a, b) => a.timeSeconds - b.timeSeconds);
     });
-  });
 
-  const fromInput = container.querySelector('#sil-date-from');
-  const toInput = container.querySelector('#sil-date-to');
-  const clearBtn = container.querySelector('#sil-clear-dates');
+    staffList.push({
+      id: c,
+      firstName,
+      lastName,
+      fullName,
+      role,
+      currentStatus,
+      logs,
+      logsByDate
+    });
+  }
 
-  fromInput.addEventListener('change', () => {
-    const start = fromInput.value;
-    const end = state.filterEndDate && start && state.filterEndDate < start ? start : state.filterEndDate;
-    onDateRangeChange(start, end);
-  });
-
-  toInput.addEventListener('change', () => {
-    const end = toInput.value;
-    const start = state.filterStartDate && end && state.filterStartDate > end ? end : state.filterStartDate;
-    onDateRangeChange(start, end);
-  });
-
-  clearBtn.addEventListener('click', () => {
-    onDateRangeChange('', '');
-  });
+  return staffList;
 }
+
+/* =========================================================
+   Main Module Render
+   ========================================================= */
 
 export async function render(container) {
   injectStyles();
@@ -974,12 +1118,15 @@ export async function render(container) {
 
   let staffList = [];
   try {
-    const grid = await fetchRosterGrid();
-    staffList = parseRosterGrid(grid);
+    const [grid, roleLookup] = await Promise.all([
+      fetchRosterGrid(),
+      fetchStaffRoles()
+    ]);
+    staffList = parseRosterGrid(grid, roleLookup);
   } catch (error) {
     console.error('Error loading sign-in logs:', error);
     container.innerHTML = `
-      <div class="sil-card sil-empty-state">
+      <div class="sil-card sil-empty">
         <p><strong>Unable to load sign-in logs.</strong></p>
         <p style="margin-top: 0.4rem;">${escapeHtml(error.message)}</p>
       </div>
@@ -989,213 +1136,337 @@ export async function render(container) {
 
   if (staffList.length === 0) {
     container.innerHTML = `
-      <div class="sil-card sil-empty-state">
+      <div class="sil-card sil-empty">
         No staff records were found on the <strong>Roster</strong> tab.
       </div>
     `;
     return;
   }
 
-  const now = new Date();
+  // Collect all unique logged dates across every staff member
+  const allDatesSet = new Set();
+  staffList.forEach((person) => {
+    person.logsByDate.forEach((_, dateStr) => allDatesSet.add(dateStr));
+  });
+  const allDatesSortedDesc = [...allDatesSet].sort((a, b) => b.localeCompare(a));
+
   const state = {
     searchQuery: '',
-    selectedStaffId: staffList[0].id,
-    sortColumn: 'date', // 'date' | 'event' | 'time'
-    sortDirection: 'desc', // 'asc' | 'desc'
-    filterStartDate: '',
-    filterEndDate: '',
-    calendarYear: now.getFullYear(),
-    calendarMonth: now.getMonth()
+    staffSortCol: 'lastName', // 'firstName' | 'lastName' | 'role'
+    staffSortDir: 'asc', // 'asc' | 'desc'
+    selectedStaffId: null,
+
+    // Detail date filter
+    dateFilterMode: 'all', // 'all' | 'single' | 'range'
+    singleDate: '',
+    rangeStart: '',
+    rangeEnd: '',
+
+    // Independent sort settings for sign-ins and sign-outs
+    // Values: 'time-desc' (Latest -> Earliest), 'time-asc' (Earliest -> Latest),
+    //         'date-desc' (Newest -> Oldest),   'date-asc' (Oldest -> Newest)
+    signInSort: 'date-desc',
+    signOutSort: 'date-desc',
+
+    // Fullscreen spreadsheet state
+    sheetOpen: false,
+    sheetDateOrder: 'desc', // 'desc' | 'asc'
+    sheetFromDate: '',
+    sheetToDate: '',
+    sheetStaffSearch: ''
   };
 
-  function syncCalendarMonthToStaff(person) {
-    if (!person || person.logs.length === 0) return;
-    const latest = [...person.logs].sort((a, b) => b.exactMs - a.exactMs)[0];
-    const [y, m] = latest.date.split('-').map(Number);
-    state.calendarYear = y;
-    state.calendarMonth = m - 1;
-  }
-
-  syncCalendarMonthToStaff(staffList[0]);
-
-  container.innerHTML = `
-    <div class="sil-layout">
-      <aside class="sil-card sil-sidebar">
-        <div class="sil-sidebar-header">
-          <div class="sil-sidebar-title">Staff Directory</div>
-          <input
-            type="search"
-            id="sil-staff-search"
-            class="sil-search-input"
-            placeholder="Search staff..."
-            autocomplete="off"
-          />
-        </div>
-        <div id="sil-staff-list" class="sil-staff-list"></div>
-      </aside>
-
-      <section id="sil-detail-panel" class="sil-main"></section>
-    </div>
-  `;
-
-  const searchInput = container.querySelector('#sil-staff-search');
-  const staffListEl = container.querySelector('#sil-staff-list');
-  const detailPanelEl = container.querySelector('#sil-detail-panel');
-
-  function renderSidebar() {
-    const q = state.searchQuery.trim().toLowerCase();
+  function getSortedStaff(query = '') {
+    const q = query.trim().toLowerCase();
     const filtered = staffList.filter((person) => {
       if (!q) return true;
-      const full = person.fullName.toLowerCase();
-      const reverse = `${person.lastName}, ${person.firstName}`.toLowerCase();
-      return full.includes(q) || reverse.includes(q);
+      return (
+        person.firstName.toLowerCase().includes(q) ||
+        person.lastName.toLowerCase().includes(q) ||
+        person.fullName.toLowerCase().includes(q) ||
+        `${person.lastName}, ${person.firstName}`.toLowerCase().includes(q) ||
+        person.role.toLowerCase().includes(q)
+      );
     });
 
-    if (filtered.length === 0) {
-      staffListEl.innerHTML = `<div class="sil-empty-state">No matching staff</div>`;
-      return;
-    }
-
-    staffListEl.innerHTML = filtered
-      .map((person) => {
-        const activeClass = person.id === state.selectedStaffId ? 'is-active' : '';
-        return `
-          <button type="button" class="sil-staff-item ${activeClass}" data-staff-id="${person.id}">
-            <span>${escapeHtml(person.fullName)}</span>
-            <span class="sil-staff-count">${person.logs.length}</span>
-          </button>
-        `;
-      })
-      .join('');
-
-    staffListEl.querySelectorAll('[data-staff-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = Number(btn.dataset.staffId);
-        if (id === state.selectedStaffId) return;
-        state.selectedStaffId = id;
-        state.filterStartDate = '';
-        state.filterEndDate = '';
-        const selected = staffList.find((p) => p.id === id);
-        syncCalendarMonthToStaff(selected);
-        renderSidebar();
-        renderDetailPanel();
-      });
-    });
-  }
-
-  function getFilteredAndSortedLogs(person) {
-    let logs = person.logs;
-
-    if (state.filterStartDate) {
-      logs = logs.filter((l) => l.date >= state.filterStartDate);
-    }
-    if (state.filterEndDate) {
-      logs = logs.filter((l) => l.date <= state.filterEndDate);
-    }
-
-    const dir = state.sortDirection === 'asc' ? 1 : -1;
-    return [...logs].sort((a, b) => {
+    const dir = state.staffSortDir === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
       let cmp = 0;
-      if (state.sortColumn === 'date') {
-        cmp = a.date.localeCompare(b.date) || a.timeSeconds - b.timeSeconds;
-      } else if (state.sortColumn === 'event') {
-        cmp = a.event.localeCompare(b.event) || a.exactMs - b.exactMs;
-      } else if (state.sortColumn === 'time') {
-        cmp = a.timeSeconds - b.timeSeconds || a.date.localeCompare(b.date);
+      if (state.staffSortCol === 'firstName') {
+        cmp = a.firstName.localeCompare(b.firstName) || a.lastName.localeCompare(b.lastName);
+      } else if (state.staffSortCol === 'lastName') {
+        cmp = a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName);
+      } else if (state.staffSortCol === 'role') {
+        const ra = a.role || 'zzz';
+        const rb = b.role || 'zzz';
+        cmp = ra.localeCompare(rb) || a.lastName.localeCompare(b.lastName);
       }
       return cmp * dir;
     });
   }
 
-  function renderDetailPanel() {
-    const person = staffList.find((p) => p.id === state.selectedStaffId);
-    if (!person) return;
+  // Pre-select the first staff member in default sorted order
+  const initialOrdered = getSortedStaff();
+  state.selectedStaffId = initialOrdered[0]?.id ?? staffList[0].id;
 
-    const visibleLogs = getFilteredAndSortedLogs(person);
-    const loggedDateSet = new Set(person.logs.map((l) => l.date));
-    const isCurrentlyIn = person.currentStatus === 'signed in';
-
-    const sortIndicator = (col) => {
-      if (state.sortColumn !== col) return '<span class="sil-sort-indicator">&#8693;</span>';
-      return state.sortDirection === 'asc'
-        ? '<span class="sil-sort-indicator">&#9650;</span>'
-        : '<span class="sil-sort-indicator">&#9660;</span>';
-    };
-
-    const filterLabel =
-      state.filterStartDate && state.filterEndDate
-        ? state.filterStartDate === state.filterEndDate
-          ? `Filtered: ${state.filterStartDate}`
-          : `Filtered: ${state.filterStartDate} to ${state.filterEndDate}`
-        : state.filterStartDate
-        ? `From ${state.filterStartDate}`
-        : state.filterEndDate
-        ? `Through ${state.filterEndDate}`
-        : 'All logged dates';
-
-    detailPanelEl.innerHTML = `
-      <div class="sil-card sil-header-bar">
+  container.innerHTML = `
+    <div class="sil-shell">
+      <div class="sil-topbar">
         <div>
-          <div class="sil-person-name">${escapeHtml(person.fullName)}</div>
-          <div class="sil-person-meta">
-            Showing ${visibleLogs.length} of ${person.logs.length} log entries &bull; ${escapeHtml(filterLabel)}
+          <div class="sil-topbar-title">Staff Sign-In Logs</div>
+          <div class="sil-topbar-sub">
+            ${staffList.length} staff members &bull; ${allDatesSortedDesc.length} recorded dates
           </div>
         </div>
-        <span class="sil-status-pill ${isCurrentlyIn ? 'is-in' : 'is-out'}">
-          Currently ${escapeHtml(person.currentStatus)}
-        </span>
+        <button type="button" id="sil-open-sheet-btn" class="sil-see-all-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="3" y1="9" x2="21" y2="9"></line>
+            <line x1="3" y1="15" x2="21" y2="15"></line>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+            <line x1="15" y1="9" x2="15" y2="21"></line>
+          </svg>
+          <span>See All Data</span>
+        </button>
       </div>
 
-      <div class="sil-card sil-chart-card">
-        <div class="sil-section-header">
-          <div class="sil-section-title">Logged Times Timeline</div>
-          <div class="sil-legend">
-            <span class="sil-legend-item"><span class="sil-dot" style="background:#1a7f37;"></span> SIGNED IN</span>
-            <span class="sil-legend-item"><span class="sil-dot" style="background:#bf8700;"></span> SIGNED OUT</span>
+      <div class="sil-layout">
+        <aside class="sil-card sil-directory">
+          <div class="sil-directory-top">
+            <div class="sil-directory-heading">
+              <span>Staff Members</span>
+              <span id="sil-staff-count-label"></span>
+            </div>
+            <input
+              type="search"
+              id="sil-staff-search"
+              class="sil-search-input"
+              placeholder="Search first name, last name, or role..."
+              autocomplete="off"
+            />
+          </div>
+          <div class="sil-staff-scroll" id="sil-staff-table-wrap"></div>
+        </aside>
+
+        <section id="sil-detail-panel" class="sil-detail"></section>
+      </div>
+    </div>
+
+    <div id="sil-sheet-mount"></div>
+  `;
+
+  const searchInput = container.querySelector('#sil-staff-search');
+  const staffCountLabel = container.querySelector('#sil-staff-count-label');
+  const staffTableWrap = container.querySelector('#sil-staff-table-wrap');
+  const detailPanelEl = container.querySelector('#sil-detail-panel');
+  const openSheetBtn = container.querySelector('#sil-open-sheet-btn');
+  const sheetMount = container.querySelector('#sil-sheet-mount');
+
+  /* ---------------- Staff List Table ---------------- */
+
+  function sortIndicator(activeCol, activeDir, col) {
+    if (activeCol !== col) return '<span class="sil-sort-arrow">&#8693;</span>';
+    return activeDir === 'asc'
+      ? '<span class="sil-sort-arrow">&#9650;</span>'
+      : '<span class="sil-sort-arrow">&#9660;</span>';
+  }
+
+  function renderStaffTable() {
+    const visibleStaff = getSortedStaff(state.searchQuery);
+    staffCountLabel.textContent =
+      visibleStaff.length === staffList.length
+        ? `${staffList.length}`
+        : `${visibleStaff.length} of ${staffList.length}`;
+
+    staffTableWrap.innerHTML = `
+      <table class="sil-staff-table">
+        <colgroup>
+          <col style="width: 31%;" />
+          <col style="width: 34%;" />
+          <col style="width: 35%;" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>
+              <button type="button" class="sil-th-btn ${state.staffSortCol === 'firstName' ? 'is-sorted' : ''}" data-staff-sort="firstName">
+                <span>First Name</span>
+                ${sortIndicator(state.staffSortCol, state.staffSortDir, 'firstName')}
+              </button>
+            </th>
+            <th>
+              <button type="button" class="sil-th-btn ${state.staffSortCol === 'lastName' ? 'is-sorted' : ''}" data-staff-sort="lastName">
+                <span>Last Name</span>
+                ${sortIndicator(state.staffSortCol, state.staffSortDir, 'lastName')}
+              </button>
+            </th>
+            <th>
+              <button type="button" class="sil-th-btn ${state.staffSortCol === 'role' ? 'is-sorted' : ''}" data-staff-sort="role">
+                <span>Role</span>
+                ${sortIndicator(state.staffSortCol, state.staffSortDir, 'role')}
+              </button>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          ${
+            visibleStaff.length === 0
+              ? `<tr><td colspan="3" class="sil-empty">No matching staff members.</td></tr>`
+              : visibleStaff
+                  .map((person) => {
+                    const isActive = person.id === state.selectedStaffId;
+                    return `
+                      <tr class="${isActive ? 'is-active' : ''}" data-staff-id="${person.id}" tabindex="0">
+                        <td title="${escapeHtml(person.firstName)}">${escapeHtml(person.firstName)}</td>
+                        <td title="${escapeHtml(person.lastName)}">${escapeHtml(person.lastName)}</td>
+                        <td class="sil-role-cell" title="${escapeHtml(person.role || 'Unassigned')}">
+                          ${person.role ? escapeHtml(person.role) : '<span class="sil-na">&mdash;</span>'}
+                        </td>
+                      </tr>
+                    `;
+                  })
+                  .join('')
+          }
+        </tbody>
+      </table>
+    `;
+
+    staffTableWrap.querySelectorAll('[data-staff-sort]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const col = btn.dataset.staffSort;
+        if (state.staffSortCol === col) {
+          state.staffSortDir = state.staffSortDir === 'asc' ? 'desc' : 'asc';
+        } else {
+          state.staffSortCol = col;
+          state.staffSortDir = 'asc';
+        }
+        renderStaffTable();
+      });
+    });
+
+    staffTableWrap.querySelectorAll('tbody tr[data-staff-id]').forEach((row) => {
+      const selectRow = () => {
+        const id = Number(row.dataset.staffId);
+        if (id === state.selectedStaffId) return;
+        state.selectedStaffId = id;
+        renderStaffTable();
+        renderDetailPanel();
+      };
+      row.addEventListener('click', selectRow);
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectRow();
+        }
+      });
+    });
+  }
+
+  /* ---------------- Staff Detail Panel ---------------- */
+
+  function filterLogsByActiveDates(logs) {
+    if (state.dateFilterMode === 'single' && state.singleDate) {
+      return logs.filter((l) => l.date === state.singleDate);
+    }
+    if (state.dateFilterMode === 'range') {
+      return logs.filter((l) => {
+        if (state.rangeStart && l.date < state.rangeStart) return false;
+        if (state.rangeEnd && l.date > state.rangeEnd) return false;
+        return true;
+      });
+    }
+    return logs;
+  }
+
+  function sortInstanceLogs(logs, sortMode) {
+    return [...logs].sort((a, b) => {
+      switch (sortMode) {
+        case 'time-desc':
+          return b.timeSeconds - a.timeSeconds || b.date.localeCompare(a.date);
+        case 'time-asc':
+          return a.timeSeconds - b.timeSeconds || b.date.localeCompare(a.date);
+        case 'date-asc':
+          return a.date.localeCompare(b.date) || a.timeSeconds - b.timeSeconds;
+        case 'date-desc':
+        default:
+          return b.date.localeCompare(a.date) || b.timeSeconds - a.timeSeconds;
+      }
+    });
+  }
+
+  function buildInstanceCardHtml({ type, title, dotClass, logs, sortMode, selectId, colKeyPrefix }) {
+    const sorted = sortInstanceLogs(logs, sortMode);
+    const medianSec = computeMedianSeconds(logs);
+    const medianFormatted = formatTime12h(medianSec);
+
+    const [activeField, activeDir] = sortMode.split('-'); // 'time'|'date', 'asc'|'desc'
+
+    return `
+      <div class="sil-card">
+        <div class="sil-log-card-head">
+          <div class="sil-log-card-top">
+            <span class="sil-log-label">
+              <span class="sil-dot ${dotClass}"></span>
+              ${escapeHtml(title)}
+            </span>
+            <span class="sil-count-pill">${logs.length} ${logs.length === 1 ? 'entry' : 'entries'}</span>
+          </div>
+
+          <div class="sil-median-box">
+            <span class="sil-median-label">Median ${type === 'in' ? 'Sign-In' : 'Sign-Out'}</span>
+            <span class="sil-median-value">
+              ${medianFormatted ? escapeHtml(medianFormatted) : '<span class="sil-na">NA</span>'}
+            </span>
+          </div>
+
+          <div class="sil-sort-row">
+            <label for="${selectId}">Sort by</label>
+            <select id="${selectId}" class="sil-sort-select" data-instance-sort="${type}">
+              <option value="time-desc" ${sortMode === 'time-desc' ? 'selected' : ''}>Time: Latest &rarr; Earliest</option>
+              <option value="time-asc" ${sortMode === 'time-asc' ? 'selected' : ''}>Time: Earliest &rarr; Latest</option>
+              <option value="date-desc" ${sortMode === 'date-desc' ? 'selected' : ''}>Date: Newest &rarr; Oldest</option>
+              <option value="date-asc" ${sortMode === 'date-asc' ? 'selected' : ''}>Date: Oldest &rarr; Newest</option>
+            </select>
           </div>
         </div>
-        <div id="sil-chart-container"></div>
-      </div>
 
-      <div class="sil-lower-grid">
-        <div class="sil-card sil-calendar-card" id="sil-calendar-container"></div>
-
-        <div class="sil-card sil-table-card">
-          <table class="sil-table">
+        <div class="sil-log-table-wrap">
+          <table class="sil-log-table">
             <thead>
               <tr>
                 <th>
-                  <button type="button" class="sil-sort-btn ${state.sortColumn === 'date' ? 'is-sorted' : ''}" data-sort-col="date">
+                  <button
+                    type="button"
+                    class="sil-th-btn ${activeField === 'date' ? 'is-sorted' : ''}"
+                    data-col-toggle="${colKeyPrefix}:date"
+                  >
                     <span>Date</span>
-                    ${sortIndicator('date')}
+                    ${sortIndicator(activeField, activeDir, 'date')}
                   </button>
                 </th>
-                <th>
-                  <button type="button" class="sil-sort-btn ${state.sortColumn === 'event' ? 'is-sorted' : ''}" data-sort-col="event">
-                    <span>Status</span>
-                    ${sortIndicator('event')}
-                  </button>
-                </th>
-                <th>
-                  <button type="button" class="sil-sort-btn ${state.sortColumn === 'time' ? 'is-sorted' : ''}" data-sort-col="time">
+                <th style="width: 120px;">
+                  <button
+                    type="button"
+                    class="sil-th-btn ${activeField === 'time' ? 'is-sorted' : ''}"
+                    data-col-toggle="${colKeyPrefix}:time"
+                  >
                     <span>Time</span>
-                    ${sortIndicator('time')}
+                    ${sortIndicator(activeField, activeDir, 'time')}
                   </button>
                 </th>
               </tr>
             </thead>
             <tbody>
               ${
-                visibleLogs.length === 0
-                  ? `<tr><td colspan="3" class="sil-empty-state">No sign-in or sign-out records found for this date selection.</td></tr>`
-                  : visibleLogs
+                sorted.length === 0
+                  ? `<tr><td colspan="2" class="sil-empty">No ${title.toLowerCase()} for this date selection.</td></tr>`
+                  : sorted
                       .map((entry) => {
-                        const badgeClass = entry.event === 'SIGNED IN' ? 'is-in' : 'is-out';
+                        const { weekday, formatted } = formatDisplayDate(entry.date);
+                        const timeLabel = formatTime12h(entry.timeSeconds);
                         return `
                           <tr>
-                            <td>${escapeHtml(entry.date)}</td>
-                            <td><span class="sil-event-badge ${badgeClass}">${escapeHtml(entry.event)}</span></td>
-                            <td><code>${escapeHtml(entry.time)}</code></td>
+                            <td><span class="sil-weekday">${escapeHtml(weekday)}</span>${escapeHtml(formatted)}</td>
+                            <td class="sil-time-val" title="${escapeHtml(entry.time)}">${escapeHtml(timeLabel)}</td>
                           </tr>
                         `;
                       })
@@ -1206,44 +1477,438 @@ export async function render(container) {
         </div>
       </div>
     `;
+  }
 
-    // Render dynamic line graph
-    const chartContainer = detailPanelEl.querySelector('#sil-chart-container');
-    renderLineGraph(chartContainer, visibleLogs);
+  function renderDetailPanel() {
+    const person = staffList.find((p) => p.id === state.selectedStaffId);
+    if (!person) return;
 
-    // Render interactive calendar filter
-    const calendarContainer = detailPanelEl.querySelector('#sil-calendar-container');
-    renderCalendarWidget(calendarContainer, state, loggedDateSet, (newStart, newEnd) => {
-      state.filterStartDate = newStart;
-      state.filterEndDate = newEnd;
-      if (newStart) {
-        const [y, m] = newStart.split('-').map(Number);
-        state.calendarYear = y;
-        state.calendarMonth = m - 1;
+    const filteredLogs = filterLogsByActiveDates(person.logs);
+    const signIns = filteredLogs.filter((l) => l.event === 'SIGNED IN');
+    const signOuts = filteredLogs.filter((l) => l.event === 'SIGNED OUT');
+    const isCurrentlyIn = person.currentStatus === 'signed in';
+
+    const hasActiveDateFilter =
+      (state.dateFilterMode === 'single' && Boolean(state.singleDate)) ||
+      (state.dateFilterMode === 'range' && (Boolean(state.rangeStart) || Boolean(state.rangeEnd)));
+
+    let dateControlsHtml = '';
+    if (state.dateFilterMode === 'single') {
+      dateControlsHtml = `
+        <div class="sil-date-inputs">
+          <label class="sil-date-field">
+            Date
+            <input type="date" id="sil-single-date" value="${escapeHtml(state.singleDate)}" />
+          </label>
+          ${state.singleDate ? `<button type="button" class="sil-link-btn" id="sil-reset-dates">Clear</button>` : ''}
+        </div>
+      `;
+    } else if (state.dateFilterMode === 'range') {
+      dateControlsHtml = `
+        <div class="sil-date-inputs">
+          <label class="sil-date-field">
+            From
+            <input type="date" id="sil-range-start" value="${escapeHtml(state.rangeStart)}" />
+          </label>
+          <label class="sil-date-field">
+            To
+            <input type="date" id="sil-range-end" value="${escapeHtml(state.rangeEnd)}" />
+          </label>
+          ${
+            state.rangeStart || state.rangeEnd
+              ? `<button type="button" class="sil-link-btn" id="sil-reset-dates">Clear</button>`
+              : ''
+          }
+        </div>
+      `;
+    } else {
+      dateControlsHtml = `<span style="font-size: 0.82rem; color: var(--text-muted, #656d76);">Showing all logged dates</span>`;
+    }
+
+    detailPanelEl.innerHTML = `
+      <div class="sil-card sil-person-header">
+        <div>
+          <div class="sil-person-name">${escapeHtml(person.fullName)}</div>
+          <div class="sil-person-sub">
+            ${person.role ? `<span class="sil-role-tag">${escapeHtml(person.role)}</span>` : ''}
+            <span>${filteredLogs.length} of ${person.logs.length} total logs shown</span>
+          </div>
+        </div>
+        <span class="sil-status-pill ${isCurrentlyIn ? 'is-in' : 'is-out'}">
+          Currently ${escapeHtml(person.currentStatus)}
+        </span>
+      </div>
+
+      <div class="sil-card sil-filter-bar">
+        <div class="sil-segmented" role="tablist" aria-label="Date filter mode">
+          <button type="button" class="sil-seg-btn ${state.dateFilterMode === 'all' ? 'is-active' : ''}" data-filter-mode="all">
+            All Dates
+          </button>
+          <button type="button" class="sil-seg-btn ${state.dateFilterMode === 'single' ? 'is-active' : ''}" data-filter-mode="single">
+            Specific Date
+          </button>
+          <button type="button" class="sil-seg-btn ${state.dateFilterMode === 'range' ? 'is-active' : ''}" data-filter-mode="range">
+            Date Range
+          </button>
+        </div>
+        ${dateControlsHtml}
+      </div>
+
+      <div class="sil-logs-grid">
+        ${buildInstanceCardHtml({
+          type: 'in',
+          title: 'Sign-Ins',
+          dotClass: 'sil-dot-in',
+          logs: signIns,
+          sortMode: state.signInSort,
+          selectId: 'sil-sort-in',
+          colKeyPrefix: 'in'
+        })}
+        ${buildInstanceCardHtml({
+          type: 'out',
+          title: 'Sign-Outs',
+          dotClass: 'sil-dot-out',
+          logs: signOuts,
+          sortMode: state.signOutSort,
+          selectId: 'sil-sort-out',
+          colKeyPrefix: 'out'
+        })}
+      </div>
+
+      ${
+        hasActiveDateFilter && filteredLogs.length === 0
+          ? `<div style="text-align: center;">
+               <button type="button" class="sil-link-btn" id="sil-empty-reset">Reset to All Dates</button>
+             </div>`
+          : ''
       }
-      renderDetailPanel();
+    `;
+
+    // Date filter mode buttons
+    detailPanelEl.querySelectorAll('[data-filter-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.filterMode;
+        if (mode === state.dateFilterMode) return;
+        state.dateFilterMode = mode;
+        if (mode === 'all') {
+          state.singleDate = '';
+          state.rangeStart = '';
+          state.rangeEnd = '';
+        }
+        renderDetailPanel();
+      });
     });
 
-    // Attach column header sort listeners
-    detailPanelEl.querySelectorAll('[data-sort-col]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const col = btn.dataset.sortCol;
-        if (state.sortColumn === col) {
-          state.sortDirection = state.sortDirection === 'asc' ? 'desc' : 'asc';
-        } else {
-          state.sortColumn = col;
-          state.sortDirection = col === 'event' ? 'asc' : 'desc';
+    const singleDateInput = detailPanelEl.querySelector('#sil-single-date');
+    if (singleDateInput) {
+      singleDateInput.addEventListener('change', () => {
+        state.singleDate = singleDateInput.value;
+        renderDetailPanel();
+      });
+    }
+
+    const rangeStartInput = detailPanelEl.querySelector('#sil-range-start');
+    const rangeEndInput = detailPanelEl.querySelector('#sil-range-end');
+    if (rangeStartInput) {
+      rangeStartInput.addEventListener('change', () => {
+        state.rangeStart = rangeStartInput.value;
+        if (state.rangeEnd && state.rangeStart && state.rangeEnd < state.rangeStart) {
+          state.rangeEnd = state.rangeStart;
         }
+        renderDetailPanel();
+      });
+    }
+    if (rangeEndInput) {
+      rangeEndInput.addEventListener('change', () => {
+        state.rangeEnd = rangeEndInput.value;
+        if (state.rangeStart && state.rangeEnd && state.rangeStart > state.rangeEnd) {
+          state.rangeStart = state.rangeEnd;
+        }
+        renderDetailPanel();
+      });
+    }
+
+    const resetBtn = detailPanelEl.querySelector('#sil-reset-dates');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        state.singleDate = '';
+        state.rangeStart = '';
+        state.rangeEnd = '';
+        renderDetailPanel();
+      });
+    }
+
+    const emptyResetBtn = detailPanelEl.querySelector('#sil-empty-reset');
+    if (emptyResetBtn) {
+      emptyResetBtn.addEventListener('click', () => {
+        state.dateFilterMode = 'all';
+        state.singleDate = '';
+        state.rangeStart = '';
+        state.rangeEnd = '';
+        renderDetailPanel();
+      });
+    }
+
+    // Sort dropdowns (Sign-Ins & Sign-Outs)
+    detailPanelEl.querySelectorAll('[data-instance-sort]').forEach((select) => {
+      select.addEventListener('change', () => {
+        if (select.dataset.instanceSort === 'in') {
+          state.signInSort = select.value;
+        } else {
+          state.signOutSort = select.value;
+        }
+        renderDetailPanel();
+      });
+    });
+
+    // Clickable Date / Time column headers inside Sign-Ins & Sign-Outs tables
+    detailPanelEl.querySelectorAll('[data-col-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const [side, field] = btn.dataset.colToggle.split(':');
+        const current = side === 'in' ? state.signInSort : state.signOutSort;
+        const [curField, curDir] = current.split('-');
+        const nextDir = curField === field && curDir === 'desc' ? 'asc' : 'desc';
+        const nextVal = `${field}-${nextDir}`;
+
+        if (side === 'in') state.signInSort = nextVal;
+        else state.signOutSort = nextVal;
         renderDetailPanel();
       });
     });
   }
 
+  /* ---------------- Fullscreen Spreadsheet Overlay ---------------- */
+
+  function handleSheetEscape(e) {
+    if (!state.sheetOpen || !document.body.contains(sheetMount)) {
+      document.removeEventListener('keydown', handleSheetEscape);
+      document.body.style.overflow = '';
+      return;
+    }
+    if (e.key === 'Escape') {
+      closeSpreadsheet();
+    }
+  }
+
+  function closeSpreadsheet() {
+    state.sheetOpen = false;
+    sheetMount.innerHTML = '';
+    document.body.style.overflow = '';
+    document.removeEventListener('keydown', handleSheetEscape);
+  }
+
+  function formatCellEntries(entries) {
+    if (!entries || entries.length === 0) {
+      return '<span class="sil-na">NA</span>';
+    }
+    if (entries.length === 1) {
+      const label = formatTime12h(entries[0].timeSeconds);
+      return `<span title="${escapeHtml(entries[0].time)}">${escapeHtml(label)}</span>`;
+    }
+    return `<div class="sil-sheet-multi">${entries
+      .map((e) => `<span title="${escapeHtml(e.time)}">${escapeHtml(formatTime12h(e.timeSeconds))}</span>`)
+      .join('')}</div>`;
+  }
+
+  function renderSpreadsheetBody(tableWrap) {
+    const q = state.sheetStaffSearch.trim().toLowerCase();
+    const sheetStaff = [...staffList]
+      .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName))
+      .filter((p) => {
+        if (!q) return true;
+        return p.fullName.toLowerCase().includes(q) || p.role.toLowerCase().includes(q);
+      });
+
+    let dates = [...allDatesSortedDesc];
+    if (state.sheetFromDate) dates = dates.filter((d) => d >= state.sheetFromDate);
+    if (state.sheetToDate) dates = dates.filter((d) => d <= state.sheetToDate);
+    if (state.sheetDateOrder === 'asc') dates.reverse();
+
+    const metaEl = sheetMount.querySelector('#sil-sheet-meta');
+    if (metaEl) {
+      metaEl.textContent = `${sheetStaff.length} staff · ${dates.length} dates`;
+    }
+
+    if (sheetStaff.length === 0 || dates.length === 0) {
+      tableWrap.innerHTML = `
+        <div class="sil-empty" style="padding-top: 3rem;">
+          No records match the current spreadsheet filters.
+        </div>
+      `;
+      return;
+    }
+
+    const groupHeaders = sheetStaff
+      .map(
+        (person) => `
+          <th colspan="2" title="${escapeHtml(person.fullName)}${person.role ? ` (${escapeHtml(person.role)})` : ''}">
+            <span class="sil-sheet-staff-name">${escapeHtml(person.fullName)}</span>
+            ${person.role ? `<span class="sil-sheet-staff-role">${escapeHtml(person.role)}</span>` : ''}
+          </th>
+        `
+      )
+      .join('');
+
+    const subHeaders = sheetStaff
+      .map(
+        () => `
+          <th>Sign In</th>
+          <th class="is-group-end">Sign Out</th>
+        `
+      )
+      .join('');
+
+    const bodyRows = dates
+      .map((dateStr) => {
+        const { weekday, formatted } = formatDisplayDate(dateStr);
+        const cells = sheetStaff
+          .map((person) => {
+            const dayData = person.logsByDate.get(dateStr);
+            return `
+              <td>${formatCellEntries(dayData?.ins)}</td>
+              <td class="is-group-end">${formatCellEntries(dayData?.outs)}</td>
+            `;
+          })
+          .join('');
+
+        return `
+          <tr>
+            <td class="sil-sheet-date-cell">
+              <span class="sil-weekday">${escapeHtml(weekday)}</span>${escapeHtml(formatted)}
+            </td>
+            ${cells}
+          </tr>
+        `;
+      })
+      .join('');
+
+    tableWrap.innerHTML = `
+      <table class="sil-sheet-table">
+        <thead>
+          <tr class="sil-sheet-group-row">
+            <th rowspan="2" class="sil-sheet-corner">Date</th>
+            ${groupHeaders}
+          </tr>
+          <tr class="sil-sheet-sub-row">
+            ${subHeaders}
+          </tr>
+        </thead>
+        <tbody>
+          ${bodyRows}
+        </tbody>
+      </table>
+    `;
+  }
+
+  function openSpreadsheet() {
+    state.sheetOpen = true;
+    document.body.style.overflow = 'hidden';
+    document.addEventListener('keydown', handleSheetEscape);
+
+    sheetMount.innerHTML = `
+      <div class="sil-sheet-overlay" role="dialog" aria-modal="true" aria-label="All Staff Sign-In Data Spreadsheet">
+        <div class="sil-sheet-toolbar">
+          <div class="sil-sheet-title-group">
+            <span class="sil-sheet-title">All Staff Sign-In Data</span>
+            <span class="sil-sheet-meta" id="sil-sheet-meta"></span>
+          </div>
+
+          <div class="sil-sheet-controls">
+            <input
+              type="search"
+              id="sil-sheet-staff-search"
+              class="sil-sheet-search"
+              placeholder="Filter staff columns..."
+              value="${escapeHtml(state.sheetStaffSearch)}"
+              autocomplete="off"
+            />
+            <label class="sil-date-field">
+              From
+              <input type="date" id="sil-sheet-from" value="${escapeHtml(state.sheetFromDate)}" />
+            </label>
+            <label class="sil-date-field">
+              To
+              <input type="date" id="sil-sheet-to" value="${escapeHtml(state.sheetToDate)}" />
+            </label>
+            <button type="button" id="sil-sheet-order-btn" class="sil-sheet-btn">
+              Dates: ${state.sheetDateOrder === 'desc' ? 'Newest &rarr; Oldest' : 'Oldest &rarr; Newest'}
+            </button>
+            <button type="button" id="sil-sheet-clear-btn" class="sil-sheet-btn">Reset</button>
+            <button type="button" id="sil-sheet-close-btn" class="sil-sheet-btn sil-sheet-close">
+              Close (Esc)
+            </button>
+          </div>
+        </div>
+
+        <div class="sil-sheet-scroll" id="sil-sheet-table-wrap"></div>
+      </div>
+    `;
+
+    const tableWrap = sheetMount.querySelector('#sil-sheet-table-wrap');
+    const sheetSearch = sheetMount.querySelector('#sil-sheet-staff-search');
+    const fromInput = sheetMount.querySelector('#sil-sheet-from');
+    const toInput = sheetMount.querySelector('#sil-sheet-to');
+    const orderBtn = sheetMount.querySelector('#sil-sheet-order-btn');
+    const clearBtn = sheetMount.querySelector('#sil-sheet-clear-btn');
+    const closeBtn = sheetMount.querySelector('#sil-sheet-close-btn');
+
+    renderSpreadsheetBody(tableWrap);
+
+    sheetSearch.addEventListener('input', () => {
+      state.sheetStaffSearch = sheetSearch.value;
+      renderSpreadsheetBody(tableWrap);
+    });
+
+    fromInput.addEventListener('change', () => {
+      state.sheetFromDate = fromInput.value;
+      if (state.sheetToDate && state.sheetFromDate && state.sheetToDate < state.sheetFromDate) {
+        state.sheetToDate = state.sheetFromDate;
+        toInput.value = state.sheetToDate;
+      }
+      renderSpreadsheetBody(tableWrap);
+    });
+
+    toInput.addEventListener('change', () => {
+      state.sheetToDate = toInput.value;
+      if (state.sheetFromDate && state.sheetToDate && state.sheetFromDate > state.sheetToDate) {
+        state.sheetFromDate = state.sheetToDate;
+        fromInput.value = state.sheetFromDate;
+      }
+      renderSpreadsheetBody(tableWrap);
+    });
+
+    orderBtn.addEventListener('click', () => {
+      state.sheetDateOrder = state.sheetDateOrder === 'desc' ? 'asc' : 'desc';
+      orderBtn.innerHTML = `Dates: ${
+        state.sheetDateOrder === 'desc' ? 'Newest &rarr; Oldest' : 'Oldest &rarr; Newest'
+      }`;
+      renderSpreadsheetBody(tableWrap);
+    });
+
+    clearBtn.addEventListener('click', () => {
+      state.sheetStaffSearch = '';
+      state.sheetFromDate = '';
+      state.sheetToDate = '';
+      state.sheetDateOrder = 'desc';
+      sheetSearch.value = '';
+      fromInput.value = '';
+      toInput.value = '';
+      orderBtn.innerHTML = 'Dates: Newest &rarr; Oldest';
+      renderSpreadsheetBody(tableWrap);
+    });
+
+    closeBtn.addEventListener('click', closeSpreadsheet);
+  }
+
+  /* ---------------- Wire Top-Level Listeners ---------------- */
+
   searchInput.addEventListener('input', () => {
     state.searchQuery = searchInput.value;
-    renderSidebar();
+    renderStaffTable();
   });
 
-  renderSidebar();
+  openSheetBtn.addEventListener('click', openSpreadsheet);
+
+  renderStaffTable();
   renderDetailPanel();
 }
