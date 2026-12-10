@@ -75,12 +75,12 @@ function injectStyles() {
     /* Main Split Layout */
     .sil-layout {
       display: grid;
-      grid-template-columns: minmax(340px, 415px) minmax(0, 1fr);
+      grid-template-columns: minmax(270px, 330px) minmax(0, 1fr);
       gap: 1.25rem;
       align-items: start;
     }
 
-    @media (max-width: 960px) {
+    @media (max-width: 900px) {
       .sil-layout {
         grid-template-columns: 1fr;
       }
@@ -168,7 +168,7 @@ function injectStyles() {
       align-items: center;
       justify-content: space-between;
       gap: 0.3rem;
-      padding: 0.65rem 0.7rem;
+      padding: 0.65rem 0.8rem;
       border: none;
       background: transparent;
       font: inherit;
@@ -220,7 +220,7 @@ function injectStyles() {
     }
 
     .sil-staff-table tbody td {
-      padding: 0.62rem 0.7rem;
+      padding: 0.62rem 0.8rem;
       border-bottom: 1px solid #eef1f4;
       color: var(--text-main, #1f2328);
       white-space: nowrap;
@@ -230,11 +230,6 @@ function injectStyles() {
 
     .sil-staff-table tbody tr:last-child td {
       border-bottom: none;
-    }
-
-    .sil-role-cell {
-      color: var(--text-muted, #656d76);
-      font-size: 0.83rem;
     }
 
     /* Right Detail Panel */
@@ -261,24 +256,9 @@ function injectStyles() {
     }
 
     .sil-person-sub {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.5rem;
       margin-top: 0.2rem;
       font-size: 0.86rem;
       color: var(--text-muted, #656d76);
-    }
-
-    .sil-role-tag {
-      display: inline-block;
-      padding: 0.12rem 0.55rem;
-      border-radius: 999px;
-      background: #f3f4f6;
-      border: 1px solid var(--border, #d0d7de);
-      color: var(--text-main, #1f2328);
-      font-size: 0.78rem;
-      font-weight: 600;
     }
 
     .sil-status-pill {
@@ -697,7 +677,7 @@ function injectStyles() {
       position: sticky;
       top: 0;
       z-index: 3;
-      height: 46px;
+      height: 38px;
       box-sizing: border-box;
       background: #f0f3f7;
       border-bottom: 1px solid #d0d7de;
@@ -717,21 +697,10 @@ function injectStyles() {
       text-overflow: ellipsis;
     }
 
-    .sil-sheet-staff-role {
-      display: block;
-      font-size: 0.72rem;
-      font-weight: 500;
-      color: var(--text-muted, #656d76);
-      max-width: 185px;
-      margin: 0 auto;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
     /* Sticky Row 2: Sign In / Sign Out subheaders */
     .sil-sheet-sub-row th {
       position: sticky;
-      top: 46px;
+      top: 38px;
       z-index: 3;
       background: #f8fafc;
       border-bottom: 2px solid #cbd5e1;
@@ -790,12 +759,6 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
-}
-
-function normalizeNameKey(firstName, lastName) {
-  const f = String(firstName ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const l = String(lastName ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-  return `${f}|${l}`;
 }
 
 function timeToSeconds(timeStr, meridiem = '') {
@@ -941,126 +904,11 @@ async function fetchRosterGrid() {
   return fetchGvizGrid(spreadsheetId, rosterTab);
 }
 
-function buildRoleMapFromRows(rows) {
-  const byFullKey = new Map();
-  const byCombinedName = new Map();
-  if (!Array.isArray(rows) || rows.length === 0) {
-    return { byFullKey, byCombinedName };
-  }
-
-  const normHeader = (h) => String(h ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-
-  // Case 1: Array of objects (Apps Script JSON rows)
-  if (!Array.isArray(rows[0]) && typeof rows[0] === 'object' && rows[0] !== null) {
-    rows.forEach((row) => {
-      let firstName = '';
-      let lastName = '';
-      let fullName = '';
-      let role = '';
-
-      Object.entries(row).forEach(([k, v]) => {
-        const nk = normHeader(k);
-        const val = String(v ?? '').trim();
-        if (!val) return;
-        if (nk === 'firstname' || nk === 'first') firstName = val;
-        else if (nk === 'lastname' || nk === 'last') lastName = val;
-        else if (nk === 'name' || nk === 'fullname' || nk === 'staffname') fullName = val;
-        else if (nk === 'role' || nk === 'position' || nk === 'title' || nk === 'jobtitle') role = val;
-      });
-
-      if (!role) return;
-      if (firstName || lastName) {
-        byFullKey.set(normalizeNameKey(firstName, lastName), role);
-        byCombinedName.set(`${firstName} ${lastName}`.trim().toLowerCase(), role);
-      }
-      if (fullName) {
-        byCombinedName.set(fullName.toLowerCase(), role);
-      }
-    });
-    return { byFullKey, byCombinedName };
-  }
-
-  // Case 2: 2D array (header row + data rows)
-  const headers = (rows[0] || []).map(normHeader);
-  const firstIdx = headers.findIndex((h) => h === 'firstname' || h === 'first');
-  const lastIdx = headers.findIndex((h) => h === 'lastname' || h === 'last');
-  const fullIdx = headers.findIndex((h) => h === 'name' || h === 'fullname' || h === 'staffname');
-  const roleIdx = headers.findIndex((h) => h === 'role' || h === 'position' || h === 'title' || h === 'jobtitle');
-
-  if (roleIdx === -1) return { byFullKey, byCombinedName };
-
-  for (let i = 1; i < rows.length; i++) {
-    const r = rows[i] || [];
-    const role = String(r[roleIdx] ?? '').trim();
-    if (!role) continue;
-
-    const firstName = firstIdx !== -1 ? String(r[firstIdx] ?? '').trim() : '';
-    const lastName = lastIdx !== -1 ? String(r[lastIdx] ?? '').trim() : '';
-    const fullName = fullIdx !== -1 ? String(r[fullIdx] ?? '').trim() : '';
-
-    if (firstName || lastName) {
-      byFullKey.set(normalizeNameKey(firstName, lastName), role);
-      byCombinedName.set(`${firstName} ${lastName}`.trim().toLowerCase(), role);
-    }
-    if (fullName) {
-      byCombinedName.set(fullName.toLowerCase(), role);
-    }
-  }
-
-  return { byFullKey, byCombinedName };
-}
-
-async function fetchStaffRoles() {
-  const { appsScriptEndpoint, staffRoster } = SHEETS_CONFIG;
-  const spreadsheetId = staffRoster.spreadsheetId;
-  const allStaffTab = staffRoster.tabs.allStaff;
-
-  const endpointsToTry = [
-    staffRoster.appsScriptEndpoint,
-    appsScriptEndpoint
-  ].filter(Boolean);
-
-  for (const endpoint of endpointsToTry) {
-    try {
-      const url = `${endpoint}?action=read&client=classroom&sheetId=${encodeURIComponent(
-        spreadsheetId
-      )}&tab=${encodeURIComponent(allStaffTab)}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const json = await res.json();
-        const rows = Array.isArray(json)
-          ? json
-          : Array.isArray(json?.data)
-          ? json.data
-          : Array.isArray(json?.rows)
-          ? json.rows
-          : null;
-        if (rows && rows.length > 0) {
-          const map = buildRoleMapFromRows(rows);
-          if (map.byFullKey.size > 0 || map.byCombinedName.size > 0) {
-            return map;
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('Apps Script role lookup fallback triggered:', err);
-    }
-  }
-
-  try {
-    const grid = await fetchGvizGrid(spreadsheetId, allStaffTab);
-    return buildRoleMapFromRows(grid);
-  } catch (err) {
-    console.warn('Unable to fetch roles from "all staff" tab:', err);
-    return { byFullKey: new Map(), byCombinedName: new Map() };
-  }
-}
-
 /**
  * Row 0 = First Name, Row 1 = Last Name, Row 2 = Status, Rows 3+ = Sign-In/Out logs.
  * Keeps only the earliest SIGNED IN and latest SIGNED OUT per date.
  */
-function parseRosterGrid(grid, roleLookup) {
+function parseRosterGrid(grid) {
   if (!Array.isArray(grid) || grid.length < 2) return [];
 
   const firstNames = grid[0] || [];
@@ -1077,11 +925,6 @@ function parseRosterGrid(grid, roleLookup) {
     const fullName = `${firstName} ${lastName}`.trim();
     const rawStatus = String(statuses[c] ?? '').trim().toLowerCase();
     const currentStatus = rawStatus === 'signed in' ? 'signed in' : 'signed out';
-
-    const role =
-      roleLookup.byFullKey.get(normalizeNameKey(firstName, lastName)) ||
-      roleLookup.byCombinedName.get(fullName.toLowerCase()) ||
-      '';
 
     const logsByDate = new Map();
 
@@ -1116,7 +959,6 @@ function parseRosterGrid(grid, roleLookup) {
       firstName,
       lastName,
       fullName,
-      role,
       currentStatus,
       logs,
       logsByDate
@@ -1136,11 +978,8 @@ export async function render(container) {
 
   let staffList = [];
   try {
-    const [grid, roleLookup] = await Promise.all([
-      fetchRosterGrid(),
-      fetchStaffRoles()
-    ]);
-    staffList = parseRosterGrid(grid, roleLookup);
+    const grid = await fetchRosterGrid();
+    staffList = parseRosterGrid(grid);
   } catch (error) {
     console.error('Error loading sign-in logs:', error);
     container.innerHTML = `
@@ -1169,7 +1008,7 @@ export async function render(container) {
 
   const state = {
     searchQuery: '',
-    staffSortCol: 'lastName', // 'firstName' | 'lastName' | 'role'
+    staffSortCol: 'lastName', // 'firstName' | 'lastName'
     staffSortDir: 'asc', // 'asc' | 'desc'
     selectedStaffId: null,
 
@@ -1201,8 +1040,7 @@ export async function render(container) {
         person.firstName.toLowerCase().includes(q) ||
         person.lastName.toLowerCase().includes(q) ||
         person.fullName.toLowerCase().includes(q) ||
-        `${person.lastName}, ${person.firstName}`.toLowerCase().includes(q) ||
-        person.role.toLowerCase().includes(q)
+        `${person.lastName}, ${person.firstName}`.toLowerCase().includes(q)
       );
     });
 
@@ -1211,12 +1049,8 @@ export async function render(container) {
       let cmp = 0;
       if (state.staffSortCol === 'firstName') {
         cmp = a.firstName.localeCompare(b.firstName) || a.lastName.localeCompare(b.lastName);
-      } else if (state.staffSortCol === 'lastName') {
+      } else {
         cmp = a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName);
-      } else if (state.staffSortCol === 'role') {
-        const ra = a.role || 'zzz';
-        const rb = b.role || 'zzz';
-        cmp = ra.localeCompare(rb) || a.lastName.localeCompare(b.lastName);
       }
       return cmp * dir;
     });
@@ -1257,7 +1091,7 @@ export async function render(container) {
               type="search"
               id="sil-staff-search"
               class="sil-search-input"
-              placeholder="Search first name, last name, or role..."
+              placeholder="Search first or last name..."
               autocomplete="off"
             />
           </div>
@@ -1297,9 +1131,8 @@ export async function render(container) {
     staffTableWrap.innerHTML = `
       <table class="sil-staff-table">
         <colgroup>
-          <col style="width: 31%;" />
-          <col style="width: 34%;" />
-          <col style="width: 35%;" />
+          <col style="width: 50%;" />
+          <col style="width: 50%;" />
         </colgroup>
         <thead>
           <tr>
@@ -1315,18 +1148,12 @@ export async function render(container) {
                 ${sortIndicator(state.staffSortCol, state.staffSortDir, 'lastName')}
               </button>
             </th>
-            <th>
-              <button type="button" class="sil-th-btn ${state.staffSortCol === 'role' ? 'is-sorted' : ''}" data-staff-sort="role">
-                <span>Role</span>
-                ${sortIndicator(state.staffSortCol, state.staffSortDir, 'role')}
-              </button>
-            </th>
           </tr>
         </thead>
         <tbody>
           ${
             visibleStaff.length === 0
-              ? `<tr><td colspan="3" class="sil-empty">No matching staff members.</td></tr>`
+              ? `<tr><td colspan="2" class="sil-empty">No matching staff members.</td></tr>`
               : visibleStaff
                   .map((person) => {
                     const isActive = person.id === state.selectedStaffId;
@@ -1334,9 +1161,6 @@ export async function render(container) {
                       <tr class="${isActive ? 'is-active' : ''}" data-staff-id="${person.id}" tabindex="0">
                         <td title="${escapeHtml(person.firstName)}">${escapeHtml(person.firstName)}</td>
                         <td title="${escapeHtml(person.lastName)}">${escapeHtml(person.lastName)}</td>
-                        <td class="sil-role-cell" title="${escapeHtml(person.role || 'Unassigned')}">
-                          ${person.role ? escapeHtml(person.role) : '<span class="sil-na">&mdash;</span>'}
-                        </td>
                       </tr>
                     `;
                   })
@@ -1546,8 +1370,7 @@ export async function render(container) {
         <div>
           <div class="sil-person-name">${escapeHtml(person.fullName)}</div>
           <div class="sil-person-sub">
-            ${person.role ? `<span class="sil-role-tag">${escapeHtml(person.role)}</span>` : ''}
-            <span>${filteredLogs.length} of ${person.logs.length} total logs shown</span>
+            ${filteredLogs.length} of ${person.logs.length} total logs shown
           </div>
         </div>
         <span class="sil-status-pill ${isCurrentlyIn ? 'is-in' : 'is-out'}">
@@ -1724,7 +1547,7 @@ export async function render(container) {
       .sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName))
       .filter((p) => {
         if (!q) return true;
-        return p.fullName.toLowerCase().includes(q) || p.role.toLowerCase().includes(q);
+        return p.fullName.toLowerCase().includes(q);
       });
 
     let dates = [...allDatesSortedDesc];
@@ -1749,9 +1572,8 @@ export async function render(container) {
     const groupHeaders = sheetStaff
       .map(
         (person) => `
-          <th colspan="2" title="${escapeHtml(person.fullName)}${person.role ? ` (${escapeHtml(person.role)})` : ''}">
+          <th colspan="2" title="${escapeHtml(person.fullName)}">
             <span class="sil-sheet-staff-name">${escapeHtml(person.fullName)}</span>
-            ${person.role ? `<span class="sil-sheet-staff-role">${escapeHtml(person.role)}</span>` : ''}
           </th>
         `
       )
