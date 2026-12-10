@@ -775,13 +775,6 @@ function injectStyles() {
     .sil-sheet-table tbody tr:hover .sil-sheet-date-cell {
       background: #e1effe !important;
     }
-
-    .sil-sheet-multi {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      line-height: 1.25;
-    }
   `;
   document.head.appendChild(style);
 }
@@ -1065,6 +1058,7 @@ async function fetchStaffRoles() {
 
 /**
  * Row 0 = First Name, Row 1 = Last Name, Row 2 = Status, Rows 3+ = Sign-In/Out logs.
+ * Keeps only the earliest SIGNED IN and latest SIGNED OUT per date.
  */
 function parseRosterGrid(grid, roleLookup) {
   if (!Array.isArray(grid) || grid.length < 2) return [];
@@ -1089,25 +1083,32 @@ function parseRosterGrid(grid, roleLookup) {
       roleLookup.byCombinedName.get(fullName.toLowerCase()) ||
       '';
 
-    const logs = [];
     const logsByDate = new Map();
 
     for (let r = 3; r < grid.length; r++) {
       const parsed = parseLogCell(grid[r]?.[c]);
       if (!parsed) continue;
-      logs.push(parsed);
 
       if (!logsByDate.has(parsed.date)) {
-        logsByDate.set(parsed.date, { ins: [], outs: [] });
+        logsByDate.set(parsed.date, { in: null, out: null });
       }
       const bucket = logsByDate.get(parsed.date);
-      if (parsed.event === 'SIGNED IN') bucket.ins.push(parsed);
-      else bucket.outs.push(parsed);
+
+      if (parsed.event === 'SIGNED IN') {
+        if (!bucket.in || parsed.timeSeconds < bucket.in.timeSeconds) {
+          bucket.in = parsed;
+        }
+      } else if (parsed.event === 'SIGNED OUT') {
+        if (!bucket.out || parsed.timeSeconds > bucket.out.timeSeconds) {
+          bucket.out = parsed;
+        }
+      }
     }
 
+    const logs = [];
     logsByDate.forEach((bucket) => {
-      bucket.ins.sort((a, b) => a.timeSeconds - b.timeSeconds);
-      bucket.outs.sort((a, b) => a.timeSeconds - b.timeSeconds);
+      if (bucket.in) logs.push(bucket.in);
+      if (bucket.out) logs.push(bucket.out);
     });
 
     staffList.push({
@@ -1709,17 +1710,12 @@ export async function render(container) {
     document.removeEventListener('keydown', handleSheetEscape);
   }
 
-  function formatCellEntries(entries) {
-    if (!entries || entries.length === 0) {
+  function formatCellEntry(entry) {
+    if (!entry) {
       return '<span class="sil-na">NA</span>';
     }
-    if (entries.length === 1) {
-      const label = formatTime12h(entries[0].timeSeconds);
-      return `<span title="${escapeHtml(entries[0].time)}">${escapeHtml(label)}</span>`;
-    }
-    return `<div class="sil-sheet-multi">${entries
-      .map((e) => `<span title="${escapeHtml(e.time)}">${escapeHtml(formatTime12h(e.timeSeconds))}</span>`)
-      .join('')}</div>`;
+    const label = formatTime12h(entry.timeSeconds);
+    return `<span title="${escapeHtml(entry.time)}">${escapeHtml(label)}</span>`;
   }
 
   function renderSpreadsheetBody(tableWrap) {
@@ -1777,8 +1773,8 @@ export async function render(container) {
           .map((person) => {
             const dayData = person.logsByDate.get(dateStr);
             return `
-              <td>${formatCellEntries(dayData?.ins)}</td>
-              <td class="is-group-end">${formatCellEntries(dayData?.outs)}</td>
+              <td>${formatCellEntry(dayData?.in)}</td>
+              <td class="is-group-end">${formatCellEntry(dayData?.out)}</td>
             `;
           })
           .join('');
