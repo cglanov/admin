@@ -6,6 +6,16 @@ const modal = document.getElementById('construction-modal');
 const modalTitle = document.getElementById('modal-feature-title');
 const closeModalBtn = document.getElementById('close-modal-btn');
 
+// Hidden launcher shortcut: Ctrl + Shift + Alt + M
+const LAUNCHER_SHORTCUT = {
+  ctrl: true,
+  shift: true,
+  alt: true,
+  code: 'KeyM'
+};
+
+let launcherModal = null;
+
 function renderStartScreen() {
   backBtn.classList.add('hidden');
   viewport.innerHTML = '';
@@ -38,8 +48,8 @@ function renderStartScreen() {
   viewport.appendChild(grid);
 }
 
-async function handleFeatureClick(feature) {
-  if (!feature.ready) {
+async function handleFeatureClick(feature, { bypassReadyCheck = false } = {}) {
+  if (!feature.ready && !bypassReadyCheck) {
     modalTitle.textContent = feature.label;
     modal.showModal();
     return;
@@ -65,6 +75,100 @@ async function handleFeatureClick(feature) {
     `;
   }
 }
+
+function openLauncherModal() {
+  if (modal.open) modal.close();
+
+  const dialog = document.createElement('dialog');
+  dialog.className = 'modal dev-launcher-modal';
+
+  const content = document.createElement('div');
+  content.className = 'modal-content dev-launcher-content';
+
+  const header = document.createElement('div');
+  header.className = 'edit-modal-header';
+
+  const heading = document.createElement('h2');
+  heading.textContent = 'Module Launcher';
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'icon-close-btn';
+  closeBtn.setAttribute('aria-label', 'Close');
+  closeBtn.innerHTML = '&times;';
+  closeBtn.addEventListener('click', () => dialog.close());
+
+  header.append(heading, closeBtn);
+
+  const list = document.createElement('div');
+  list.className = 'dev-launcher-list';
+
+  FEATURES.forEach((feature) => {
+    const itemBtn = document.createElement('button');
+    itemBtn.type = 'button';
+    itemBtn.className = 'dev-launcher-item';
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'dev-launcher-label';
+    labelSpan.textContent = feature.label;
+
+    const badge = document.createElement('span');
+    if (!feature.ready) {
+      badge.className = 'dev-launcher-badge is-locked';
+      badge.textContent = 'Not Ready';
+    } else if (feature.url) {
+      badge.className = 'dev-launcher-badge is-external';
+      badge.textContent = 'External';
+    } else {
+      badge.className = 'dev-launcher-badge is-ready';
+      badge.textContent = 'Ready';
+    }
+
+    itemBtn.append(labelSpan, badge);
+    itemBtn.addEventListener('click', () => {
+      dialog.close();
+      handleFeatureClick(feature, { bypassReadyCheck: true });
+    });
+
+    list.appendChild(itemBtn);
+  });
+
+  content.append(header, list);
+  dialog.appendChild(content);
+
+  dialog.addEventListener('click', (e) => {
+    if (e.target === dialog) dialog.close();
+  });
+
+  // Remove from DOM once dismissed
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    launcherModal = null;
+  });
+
+  document.body.appendChild(dialog);
+  launcherModal = dialog;
+  dialog.showModal();
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+
+  const isMatch =
+    e.ctrlKey === LAUNCHER_SHORTCUT.ctrl &&
+    e.shiftKey === LAUNCHER_SHORTCUT.shift &&
+    e.altKey === LAUNCHER_SHORTCUT.alt &&
+    e.code === LAUNCHER_SHORTCUT.code;
+
+  if (!isMatch) return;
+
+  e.preventDefault();
+  if (launcherModal && launcherModal.open) {
+    launcherModal.close();
+  } else {
+    openLauncherModal();
+  }
+});
 
 backBtn.addEventListener('click', renderStartScreen);
 closeModalBtn.addEventListener('click', () => modal.close());
