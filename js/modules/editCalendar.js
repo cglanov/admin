@@ -85,6 +85,11 @@ function addDays(date, days) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
 }
 
+function isConferenceMonth(iso) {
+  const month = parseISO(iso).getMonth();
+  return month === 8 || month === 11 || month === 2; // September (8), December (11), March (2)
+}
+
 function getCurrentSchoolYearContext(now = new Date()) {
   const year = now.getFullYear();
   const month = now.getMonth(); // 0 = Jan ... 11 = Dec
@@ -272,6 +277,27 @@ function getDefaultOverrides(startYear) {
   return overrides;
 }
 
+function getMonthStaffMeetingDates(year, month, scheduleMap) {
+  const meetingDates = new Set();
+  const lastDay = new Date(year, month + 1, 0).getDate();
+  let fullTuesdayCount = 0;
+
+  for (let day = 1; day <= lastDay; day++) {
+    const d = new Date(year, month, day);
+    if (d.getDay() !== 2) continue; // Tuesdays only
+    const iso = toISO(d);
+    const entry = scheduleMap[iso];
+    if (entry && entry.type === 'full') {
+      fullTuesdayCount++;
+      if (fullTuesdayCount <= 4) {
+        meetingDates.add(iso);
+      }
+    }
+  }
+
+  return meetingDates;
+}
+
 // --- Core Schedule Calculation Engine ---
 function computeSchedule(state) {
   const scheduleMap = {};
@@ -279,6 +305,7 @@ function computeSchedule(state) {
   let fullDays = 0;
   let halfDays = 0;
   let halfPdDays = 0;
+  let halfConfDays = 0;
   let pdDays = 0;
 
   // Preview pre-marked holidays/PD/half days even before the First Day is picked
@@ -288,10 +315,12 @@ function computeSchedule(state) {
         scheduleMap[iso] = { type: 'noschool', label: 'No School' };
       } else if (override === 'pd') {
         scheduleMap[iso] = { type: 'pd', label: 'PD Day' };
-      } else if (override === 'half' || override === 'half-pd') {
+      } else if (override === 'half' || override === 'half-pd' || override === 'half-conf') {
+        const pmType =
+          override === 'half-pd' ? 'pd' : override === 'half-conf' ? 'conf' : 'noschool';
         scheduleMap[iso] = {
           type: 'half',
-          pmType: override === 'half-pd' ? 'pd' : 'noschool',
+          pmType,
           label: 'Half Day'
         };
       }
@@ -299,7 +328,14 @@ function computeSchedule(state) {
     return {
       scheduleMap,
       exportList,
-      stats: { schoolDays: 0, fullDays: 0, halfDays: 0, halfPdDays: 0, pdDays: 0 }
+      stats: {
+        schoolDays: 0,
+        fullDays: 0,
+        halfDays: 0,
+        halfPdDays: 0,
+        halfConfDays: 0,
+        pdDays: 0
+      }
     };
   }
 
@@ -324,23 +360,27 @@ function computeSchedule(state) {
       pdDays++;
       // Does not advance fullCounter or halfIndex; included in spreadsheet
       exportList.push({ date: iso, dayType: 'PD Day', afternoon: '' });
-    } else if (override === 'half' || override === 'half-pd') {
+    } else if (override === 'half' || override === 'half-pd' || override === 'half-conf') {
       const letter = HALF_LETTERS[halfIndex];
       const label = `Day ${letter}`;
-      const isPmPd = override === 'half-pd';
+      const pmType =
+        override === 'half-pd' ? 'pd' : override === 'half-conf' ? 'conf' : 'noschool';
       scheduleMap[iso] = {
         type: 'half',
-        pmType: isPmPd ? 'pd' : 'noschool',
+        pmType,
         label
       };
       halfIndex = (halfIndex + 1) % 6;
       halfDays++;
-      if (isPmPd) halfPdDays++;
+      if (pmType === 'pd') halfPdDays++;
+      if (pmType === 'conf') halfConfDays++;
+      const afternoonLabel =
+        pmType === 'pd' ? 'PD' : pmType === 'conf' ? 'Conferences' : 'No School';
       // Full day number pauses and shifts forward to the next full school day
       exportList.push({
         date: iso,
         dayType: label,
-        afternoon: isPmPd ? 'PD' : 'No School'
+        afternoon: afternoonLabel
       });
     } else {
       const label = `Day ${fullCounter}`;
@@ -359,6 +399,7 @@ function computeSchedule(state) {
       fullDays,
       halfDays,
       halfPdDays,
+      halfConfDays,
       pdDays
     }
   };
@@ -453,6 +494,7 @@ export async function render(container, { onBack } = {}) {
       <div class="cal-legend">
         <span><i class="cal-swatch cal-swatch-full"></i> Full Day (Day 1–6)</span>
         <span><i class="cal-swatch cal-swatch-half-pd"></i> Half Day (PM: PD)</span>
+        <span><i class="cal-swatch cal-swatch-half-conf"></i> Half Day (PM: Conferences)</span>
         <span><i class="cal-swatch cal-swatch-half"></i> Half Day (PM: No School)</span>
         <span><i class="cal-swatch cal-swatch-pd"></i> PD Day</span>
         <span><i class="cal-swatch cal-swatch-noschool"></i> No School / Weekend / Unscheduled</span>
@@ -584,9 +626,13 @@ export async function render(container, { onBack } = {}) {
           overrides[iso] = 'half';
         } else if (pm === 'pd' || pm === 'pd day') {
           overrides[iso] = 'half-pd';
+        } else if (pm === 'conferences' || pm === 'conference' || pm === 'conf') {
+          overrides[iso] = 'half-conf';
         } else {
           overrides[iso] = getDefaultHalfDayOverride(iso);
         }
+      } else if (/^Day [A-F]\s*(?:\/|-|\()?\s*(?:conferences|conference|conf)\)?$/i.test(dayType)) {
+        overrides[iso] = 'half-conf';
       } else if (/^Day [A-F]\s*(?:\/|-|\()?\s*PD\)?$/i.test(dayType)) {
         overrides[iso] = 'half-pd';
       }
@@ -655,10 +701,14 @@ export async function render(container, { onBack } = {}) {
     const monthInfo = SCHOOL_MONTHS[state.currentMonthIdx];
     const year = state.startYear + monthInfo.yearOffset;
     const month = monthInfo.month;
+    const staffMeetingDates = getMonthStaffMeetingDates(year, month, scheduleMap);
 
     schoolDayCountEl.textContent = `Total School Days: ${stats.schoolDays}`;
-    const halfPdNote = stats.halfPdDays > 0 ? ` (${stats.halfPdDays} w/ PM PD)` : '';
-    schoolDayCountEl.title = `Full Days: ${stats.fullDays} | Half Days: ${stats.halfDays}${halfPdNote} | PD Days: ${stats.pdDays}`;
+    const halfNotes = [];
+    if (stats.halfPdDays > 0) halfNotes.push(`${stats.halfPdDays} PM PD`);
+    if (stats.halfConfDays > 0) halfNotes.push(`${stats.halfConfDays} Conferences`);
+    const halfNoteStr = halfNotes.length > 0 ? ` (${halfNotes.join(', ')})` : '';
+    schoolDayCountEl.title = `Full Days: ${stats.fullDays} | Half Days: ${stats.halfDays}${halfNoteStr} | PD Days: ${stats.pdDays}`;
 
     monthTitle.textContent = `${monthInfo.name} ${year}`;
     prevMonthBtn.disabled = state.currentMonthIdx === 0;
@@ -697,18 +747,24 @@ export async function render(container, { onBack } = {}) {
       const entry = scheduleMap[iso];
       const isFirst = state.firstDay === iso;
       const isLast = state.lastDay === iso;
+      const isStaffMeeting = staffMeetingDates.has(iso);
 
       let badgesHTML = '';
       if (isFirst) badgesHTML += '<span class="cal-badge cal-badge-first">First Day</span>';
       if (isLast) badgesHTML += '<span class="cal-badge cal-badge-last">Last Day</span>';
+      if (isStaffMeeting) {
+        badgesHTML += '<span class="cal-badge cal-badge-staff-meeting">Staff Meeting</span>';
+      }
 
       // Split interactive cell for Half Days (Left: Day settings | Right: Second-half PM settings)
       if (entry && entry.type === 'half') {
-        const pmType = entry.pmType === 'pd' ? 'pd' : 'noschool';
-        const pmLabel = pmType === 'pd' ? 'PD' : 'No School';
+        const pmType =
+          entry.pmType === 'pd' ? 'pd' : entry.pmType === 'conf' ? 'conf' : 'noschool';
+        const pmLabel =
+          pmType === 'pd' ? 'PD' : pmType === 'conf' ? 'Conferences' : 'No School';
 
         const splitCell = document.createElement('div');
-        splitCell.className = `cal-day-cell is-split type-half${pmType === 'pd' ? ' type-half-pd' : ''}`;
+        splitCell.className = `cal-day-cell is-split type-half${pmType !== 'noschool' ? ` type-half-${pmType}` : ''}`;
 
         const leftBtn = document.createElement('button');
         leftBtn.type = 'button';
@@ -725,7 +781,9 @@ export async function render(container, { onBack } = {}) {
         const rightBtn = document.createElement('button');
         rightBtn.type = 'button';
         rightBtn.className = `cal-half-side cal-half-right pm-${pmType}`;
-        rightBtn.title = 'Click right side to set second half (PD or No School)';
+        rightBtn.title = isConferenceMonth(iso)
+          ? 'Click right side to set second half (PD, Conferences, or No School)'
+          : 'Click right side to set second half (PD or No School)';
         rightBtn.innerHTML = `
           <div class="cal-cell-top">
             <div class="cal-badges">${badgesHTML}</div>
@@ -819,9 +877,22 @@ export async function render(container, { onBack } = {}) {
   }
 
   function openHalfDayPmModal(iso) {
-    const currentPm = state.overrides[iso] === 'half-pd' ? 'pd' : 'noschool';
+    const currentOverride = state.overrides[iso];
+    const currentPm =
+      currentOverride === 'half-pd'
+        ? 'pd'
+        : currentOverride === 'half-conf'
+          ? 'conf'
+          : 'noschool';
+    const currentPmLabel =
+      currentPm === 'pd'
+        ? 'PD (Afternoon)'
+        : currentPm === 'conf'
+          ? 'Conferences (Afternoon)'
+          : 'No School (Afternoon)';
+
     dayModalTitle.textContent = `${formatDisplayDate(iso)} — Second Half`;
-    dayModalSub.textContent = `Currently set to: ${currentPm === 'pd' ? 'PD (Afternoon)' : 'No School (Afternoon)'}`;
+    dayModalSub.textContent = `Currently set to: ${currentPmLabel}`;
     dayModalActions.innerHTML = '';
 
     dayModalActions.appendChild(
@@ -834,6 +905,19 @@ export async function render(container, { onBack } = {}) {
         { isSelected: currentPm === 'pd' }
       )
     );
+
+    if (isConferenceMonth(iso)) {
+      dayModalActions.appendChild(
+        makeActionBtn(
+          'Afternoon: Conferences',
+          () => {
+            state.overrides[iso] = 'half-conf';
+            commitChange();
+          },
+          { isSelected: currentPm === 'conf' }
+        )
+      );
+    }
 
     dayModalActions.appendChild(
       makeActionBtn(
@@ -862,6 +946,7 @@ export async function render(container, { onBack } = {}) {
   function openDayModal(iso) {
     dayModalTitle.textContent = formatDisplayDate(iso);
     dayModalActions.innerHTML = '';
+    const allowConferences = isConferenceMonth(iso);
 
     // Case 1: First day of school has not been set yet
     if (!state.firstDay) {
@@ -887,6 +972,20 @@ export async function render(container, { onBack } = {}) {
           commitChange();
         })
       );
+      if (allowConferences) {
+        dayModalActions.appendChild(
+          makeActionBtn('Set as First Day — Day A (Half Day — PM: Conferences)', () => {
+            state.firstDay = iso;
+            state.overrides = {
+              ...getDefaultOverrides(state.startYear),
+              ...state.overrides,
+              [iso]: 'half-conf'
+            };
+            state.lastDay = null;
+            commitChange();
+          })
+        );
+      }
       if (!dayModal.open) dayModal.showModal();
       return;
     }
@@ -911,6 +1010,16 @@ export async function render(container, { onBack } = {}) {
           commitChange();
         })
       );
+      if (allowConferences) {
+        dayModalActions.appendChild(
+          makeActionBtn('Move First Day Here — Day A (Half Day — PM: Conferences)', () => {
+            restoreDefaultsForRange(iso, prevFirstDay);
+            state.firstDay = iso;
+            state.overrides[iso] = 'half-conf';
+            commitChange();
+          })
+        );
+      }
       if (!dayModal.open) dayModal.showModal();
       return;
     }
@@ -918,17 +1027,28 @@ export async function render(container, { onBack } = {}) {
     // Case 3: Active school day (or after Last Day)
     const { scheduleMap } = computeSchedule(state);
     const holidayLabels = getHolidayLabels(state.startYear);
+    const parsedDate = parseISO(iso);
+    const staffMeetingDates = getMonthStaffMeetingDates(
+      parsedDate.getFullYear(),
+      parsedDate.getMonth(),
+      scheduleMap
+    );
     const current = scheduleMap[iso];
+
     if (current) {
-      const pmSuffix =
-        current.type === 'half'
-          ? ` — PM: ${current.pmType === 'pd' ? 'PD' : 'No School'}`
-          : '';
+      const pmLabel =
+        current.pmType === 'pd'
+          ? 'PD'
+          : current.pmType === 'conf'
+            ? 'Conferences'
+            : 'No School';
+      const pmSuffix = current.type === 'half' ? ` — PM: ${pmLabel}` : '';
       const holidaySuffix =
         current.type === 'noschool' && holidayLabels[iso]
           ? ` (${holidayLabels[iso]})`
           : '';
-      dayModalSub.textContent = `Currently scheduled as: ${current.label}${pmSuffix}${holidaySuffix}`;
+      const meetingSuffix = staffMeetingDates.has(iso) ? ' • Staff Meeting' : '';
+      dayModalSub.textContent = `Currently scheduled as: ${current.label}${pmSuffix}${holidaySuffix}${meetingSuffix}`;
     } else {
       dayModalSub.textContent = 'Currently after the Last Day of School.';
     }
@@ -950,6 +1070,16 @@ export async function render(container, { onBack } = {}) {
         commitChange();
       })
     );
+
+    if (allowConferences) {
+      dayModalActions.appendChild(
+        makeActionBtn('Half Day (PM: Conferences — auto-assigns Day A–F & shifts days)', () => {
+          state.overrides[iso] = 'half-conf';
+          if (state.lastDay && iso > state.lastDay) state.lastDay = iso;
+          commitChange();
+        })
+      );
+    }
 
     dayModalActions.appendChild(
       makeActionBtn('PD Day (Shifts day numbers forward)', () => {
