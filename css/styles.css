@@ -666,6 +666,11 @@ body.is-calendar-view #app-viewport.container {
   padding: 0.48rem 0.95rem;
 }
 
+.cal-reset-btn {
+  white-space: nowrap;
+  padding: 0.48rem 0.95rem;
+}
+
 .cal-day-count-badge {
   background: var(--accent);
   color: #ffffff;
@@ -808,8 +813,13 @@ body.is-calendar-view #app-viewport.container {
   color: var(--text-main);
 }
 
+/* Half day: normal (left) + dark grey (right) */
 .cal-day-cell.type-half {
-  background: var(--cal-half-bg);
+  background: linear-gradient(
+    to right,
+    var(--cal-full-bg) 50%,
+    var(--cal-dark-bg) 50%
+  );
   color: var(--text-main);
 }
 
@@ -875,8 +885,8 @@ body.is-calendar-view #app-viewport.container {
 }
 
 .cal-day-cell.type-half .cal-day-label {
-  color: var(--cal-half-text);
-  border: 1px solid var(--cal-half-border);
+  color: var(--cal-full-text);
+  border: 1px solid var(--cal-full-border);
 }
 
 .cal-day-cell.type-pd .cal-day-label {
@@ -927,7 +937,11 @@ body.is-calendar-view #app-viewport.container {
 }
 
 .cal-swatch-half {
-  background: var(--cal-half-bg);
+  background: linear-gradient(
+    to right,
+    var(--cal-full-bg) 50%,
+    var(--cal-dark-bg) 50%
+  );
 }
 
 .cal-swatch-pd {
@@ -998,6 +1012,16 @@ body.is-calendar-view #app-viewport.container {
   justify-content: flex-end;
   gap: 0.6rem;
   margin-top: 0.35rem;
+}
+
+.cal-reset-warning {
+  background: #ffebe9;
+  color: #cf222e;
+  border: 1px solid #ff8182;
+  border-radius: 8px;
+  padding: 0.75rem 0.9rem;
+  font-size: 0.9rem;
+  font-weight: 600;
 }
 
 @media (max-width: 960px) {
