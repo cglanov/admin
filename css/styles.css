@@ -550,6 +550,12 @@ body {
    Edit Calendar Module
    ========================================================= */
 .cal-module {
+  --cal-dark-bg: #2f343a;
+  --cal-dark-surface: #25292e;
+  --cal-dark-border: #484f58;
+  --cal-dark-text: #f0f6fc;
+  --cal-dark-muted: #9da7b3;
+
   --cal-full-bg: #eff6ff;
   --cal-full-border: #93c5fd;
   --cal-full-text: #1e40af;
@@ -559,11 +565,53 @@ body {
   --cal-pd-bg: #f3e8ff;
   --cal-pd-border: #d8b4fe;
   --cal-pd-text: #6b21a8;
-  --cal-noschool-bg: #fee2e2;
-  --cal-noschool-border: #fca5a5;
-  --cal-noschool-text: #991b1b;
   --cal-first-badge: #16a34a;
   --cal-last-badge: #dc2626;
+
+  background: var(--cal-dark-bg);
+  color: var(--cal-dark-text);
+  padding: 1.5rem;
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.cal-module .module-subtitle {
+  color: var(--cal-dark-muted);
+}
+
+.cal-header-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+}
+
+.cal-day-count-badge {
+  background: var(--accent);
+  color: #ffffff;
+  border: 1px solid #388bfd;
+  border-radius: 999px;
+  padding: 0.3rem 0.95rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cal-module .count-badge {
+  background: var(--cal-dark-surface);
+  border-color: var(--cal-dark-border);
+  color: var(--cal-dark-muted);
+}
+
+.cal-module .btn-secondary {
+  background: #3b424b;
+  color: var(--cal-dark-text);
+  border-color: var(--cal-dark-border);
+}
+
+.cal-module .btn-secondary:hover:not(:disabled) {
+  background: #48505a;
 }
 
 .cal-topbar {
@@ -572,10 +620,9 @@ body {
   gap: 0.75rem;
   align-items: center;
   justify-content: space-between;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--cal-dark-surface);
+  border: 1px solid var(--cal-dark-border);
   border-radius: var(--radius);
-  box-shadow: var(--shadow);
   padding: 0.9rem 1.15rem;
   margin-bottom: 1rem;
 }
@@ -590,24 +637,24 @@ body {
 .cal-label {
   font-size: 0.9rem;
   font-weight: 600;
-  color: var(--text-main);
+  color: var(--cal-dark-text);
 }
 
 .cal-year-select {
   padding: 0.5rem 0.75rem;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--cal-dark-border);
   font-size: 0.9rem;
   font-weight: 600;
   font-family: inherit;
-  color: var(--text-main);
-  background: var(--surface);
+  color: var(--cal-dark-text);
+  background: var(--cal-dark-bg);
 }
 
 .cal-banner {
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  color: #92400e;
+  background: #3d321c;
+  border: 1px solid #7c5f21;
+  color: #fde68a;
   padding: 0.75rem 1rem;
   border-radius: 10px;
   margin-bottom: 1rem;
@@ -621,9 +668,9 @@ body {
 }
 
 .cal-banner.is-ready {
-  background: #f0fdf4;
-  border-color: #bbf7d0;
-  color: #166534;
+  background: #1c3829;
+  border-color: #2f6f4b;
+  color: #bbf7d0;
 }
 
 .cal-btn-compact {
@@ -636,8 +683,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--cal-dark-surface);
+  border: 1px solid var(--cal-dark-border);
   border-radius: var(--radius) var(--radius) 0 0;
   padding: 0.9rem 1.2rem;
   border-bottom: none;
@@ -646,96 +693,100 @@ body {
 .cal-month-nav h3 {
   font-size: 1.25rem;
   font-weight: 700;
+  color: var(--cal-dark-text);
 }
 
 .cal-grid-scroll {
   overflow-x: auto;
   border-radius: 0 0 var(--radius) var(--radius);
-  box-shadow: var(--shadow);
 }
 
 .cal-weekday-headers,
 .cal-calendar-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(120px, 1fr));
+  grid-template-columns: repeat(7, minmax(95px, 1fr));
 }
 
 .cal-weekday-headers {
-  background: #eaeef2;
-  border-left: 1px solid var(--border);
-  border-right: 1px solid var(--border);
-  border-top: 1px solid var(--border);
+  background: var(--cal-dark-surface);
+  border-left: 1px solid var(--cal-dark-border);
+  border-right: 1px solid var(--cal-dark-border);
+  border-top: 1px solid var(--cal-dark-border);
 }
 
 .cal-weekday-headers div {
-  padding: 0.6rem 0.5rem;
+  padding: 0.6rem 0.4rem;
   text-align: center;
   font-weight: 700;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--text-muted);
+  color: var(--cal-dark-muted);
 }
 
 .cal-calendar-grid {
-  background: var(--surface);
-  border: 1px solid var(--border);
+  background: var(--cal-dark-bg);
+  border: 1px solid var(--cal-dark-border);
   border-radius: 0 0 var(--radius) var(--radius);
   overflow: hidden;
 }
 
 .cal-day-cell {
-  min-height: 110px;
+  min-height: 105px;
   border: none;
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  padding: 0.65rem;
+  border-right: 1px solid var(--cal-dark-border);
+  border-bottom: 1px solid var(--cal-dark-border);
+  padding: 0.6rem;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   align-items: stretch;
   text-align: left;
   font-family: inherit;
-  color: var(--text-main);
-  background: var(--surface);
+  color: var(--cal-dark-muted);
+  background: var(--cal-dark-bg);
   cursor: pointer;
   transition: box-shadow 0.1s ease;
 }
 
-.cal-day-cell:nth-child(5n) {
+.cal-day-cell:nth-child(7n) {
   border-right: none;
 }
 
-.cal-day-cell:hover:not(.is-empty),
-.cal-day-cell:focus-visible:not(.is-empty) {
+.cal-day-cell:hover:not(.is-empty):not(.is-weekend),
+.cal-day-cell:focus-visible:not(.is-empty):not(.is-weekend) {
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: none;
 }
 
-.cal-day-cell.is-empty {
-  background: #f8fafc;
+/* Non-school squares match the dark grey background */
+.cal-day-cell.is-empty,
+.cal-day-cell.is-weekend {
+  background: var(--cal-dark-bg);
+  color: var(--cal-dark-muted);
   cursor: default;
 }
 
-.cal-day-cell.is-inactive {
-  background: #f8fafc;
-  color: var(--text-muted);
+.cal-day-cell.is-inactive,
+.cal-day-cell.type-noschool {
+  background: var(--cal-dark-bg);
+  color: var(--cal-dark-muted);
 }
 
+/* Active school & PD squares */
 .cal-day-cell.type-full {
   background: var(--cal-full-bg);
+  color: var(--text-main);
 }
 
 .cal-day-cell.type-half {
   background: var(--cal-half-bg);
+  color: var(--text-main);
 }
 
 .cal-day-cell.type-pd {
   background: var(--cal-pd-bg);
-}
-
-.cal-day-cell.type-noschool {
-  background: var(--cal-noschool-bg);
+  color: var(--text-main);
 }
 
 .cal-cell-top {
@@ -747,7 +798,7 @@ body {
 
 .cal-date-num {
   font-weight: 700;
-  font-size: 0.98rem;
+  font-size: 0.95rem;
 }
 
 .cal-badges {
@@ -758,9 +809,9 @@ body {
 }
 
 .cal-badge {
-  font-size: 0.65rem;
+  font-size: 0.62rem;
   font-weight: 700;
-  padding: 2px 6px;
+  padding: 2px 5px;
   border-radius: 4px;
   color: #ffffff;
   text-transform: uppercase;
@@ -776,10 +827,10 @@ body {
 }
 
 .cal-day-label {
-  margin-top: 0.5rem;
+  margin-top: 0.45rem;
   font-weight: 700;
-  font-size: 0.9rem;
-  padding: 0.25rem 0.5rem;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.4rem;
   border-radius: 6px;
   text-align: center;
   background: #ffffff;
@@ -801,13 +852,14 @@ body {
 }
 
 .cal-day-cell.type-noschool .cal-day-label {
-  color: var(--cal-noschool-text);
-  border: 1px solid var(--cal-noschool-border);
+  background: transparent;
+  color: var(--cal-dark-muted);
+  border: 1px solid var(--cal-dark-border);
 }
 
 .cal-unscheduled {
-  font-size: 0.78rem;
-  color: #8c959f;
+  font-size: 0.75rem;
+  color: #7d8590;
 }
 
 .cal-legend {
@@ -816,7 +868,7 @@ body {
   gap: 1rem;
   margin-top: 0.9rem;
   font-size: 0.85rem;
-  color: var(--text-muted);
+  color: var(--cal-dark-muted);
 }
 
 .cal-legend span {
@@ -829,7 +881,7 @@ body {
   width: 14px;
   height: 14px;
   border-radius: 4px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--cal-dark-border);
   display: inline-block;
 }
 
@@ -846,12 +898,24 @@ body {
 }
 
 .cal-swatch-noschool {
-  background: var(--cal-noschool-bg);
+  background: var(--cal-dark-bg);
 }
 
 /* Calendar Modals */
 .cal-modal {
   max-width: 460px;
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+.cal-modal .btn-secondary {
+  background: var(--surface);
+  color: var(--text-main);
+  border-color: var(--border);
+}
+
+.cal-modal .btn-secondary:hover {
+  background: var(--bg);
 }
 
 .cal-modal-content {
@@ -898,7 +962,6 @@ body {
   gap: 0.6rem;
   margin-top: 0.35rem;
 }
-
 /* =========================================================
    Module Launcher Modal
    ========================================================= */
