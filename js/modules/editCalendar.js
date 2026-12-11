@@ -4,6 +4,35 @@ import { getCalendarSchedule, saveCalendarSchedule } from '../services/sheetsSer
 const HALF_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const STORAGE_KEY = 'school_master_calendar_state_v1';
 
+// Next 25 Good Fridays (2027–2051), 2 days before Gregorian Easter Sunday
+const GOOD_FRIDAY_DATES = {
+  2027: '2027-03-26',
+  2028: '2028-04-14',
+  2029: '2029-03-30',
+  2030: '2030-04-19',
+  2031: '2031-04-11',
+  2032: '2032-03-26',
+  2033: '2033-04-15',
+  2034: '2034-04-07',
+  2035: '2035-03-23',
+  2036: '2036-04-11',
+  2037: '2037-04-03',
+  2038: '2038-04-23',
+  2039: '2039-04-08',
+  2040: '2040-03-30',
+  2041: '2041-04-19',
+  2042: '2042-04-04',
+  2043: '2043-03-27',
+  2044: '2044-04-15',
+  2045: '2045-04-07',
+  2046: '2046-03-23',
+  2047: '2047-04-12',
+  2048: '2048-04-03',
+  2049: '2049-04-16',
+  2050: '2050-04-08',
+  2051: '2051-03-31'
+};
+
 // August (month 7) through June (month 5 of next year)
 const SCHOOL_MONTHS = [
   { month: 7, yearOffset: 0, name: 'August' },
@@ -87,6 +116,100 @@ function getLastWeekdayOfMonth(year, month, weekday) {
   return new Date(year, month, lastOfMonth.getDate() - offset);
 }
 
+function getGoodFridayDate(year) {
+  if (GOOD_FRIDAY_DATES[year]) {
+    return parseISO(GOOD_FRIDAY_DATES[year]);
+  }
+  // Meeus/Jones/Butcher Gregorian Easter algorithm, minus 2 days
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return addDays(new Date(year, month - 1, day), -2);
+}
+
+// Half days default to PD in the afternoon except the day before Thanksgiving
+// and the day before Christmas Eve (Dec 23), which default to No School PM.
+function isNoSchoolPmDefaultHalfDay(iso) {
+  const d = parseISO(iso);
+  const year = d.getFullYear();
+
+  const fourthThuNov = getNthWeekdayOfMonth(year, 10, 4, 4);
+  if (iso === toISO(addDays(fourthThuNov, -1))) return true;
+
+  if (d.getMonth() === 11 && d.getDate() === 23) return true;
+
+  return false;
+}
+
+function getDefaultHalfDayOverride(iso) {
+  return isNoSchoolPmDefaultHalfDay(iso) ? 'half' : 'half-pd';
+}
+
+function getHolidayLabels(startYear) {
+  const labels = {};
+  const nextYear = startYear + 1;
+
+  function setLabel(date, text) {
+    labels[toISO(date)] = text;
+  }
+
+  // 1st Monday in September — Labor Day
+  setLabel(getNthWeekdayOfMonth(startYear, 8, 1, 1), 'Labor Day');
+
+  // 2nd Monday in October — Indigenous Peoples' Day
+  setLabel(getNthWeekdayOfMonth(startYear, 9, 1, 2), "Indigenous Peoples' Day");
+
+  // November 11th — Veterans Day
+  setLabel(new Date(startYear, 10, 11), 'Veterans Day');
+
+  // 4th Thursday in November & following Friday — Thanksgiving Break
+  const fourthThuNov = getNthWeekdayOfMonth(startYear, 10, 4, 4);
+  setLabel(fourthThuNov, 'Thanksgiving');
+  setLabel(addDays(fourthThuNov, 1), 'Thanksgiving Break');
+
+  // December 24th through January 1st — Winter Break
+  setLabel(new Date(startYear, 11, 24), 'Christmas Eve');
+  setLabel(new Date(startYear, 11, 25), 'Christmas Day');
+  for (let day = 26; day <= 30; day++) {
+    setLabel(new Date(startYear, 11, day), 'Winter Break');
+  }
+  setLabel(new Date(startYear, 11, 31), "New Year's Eve");
+  setLabel(new Date(nextYear, 0, 1), "New Year's Day");
+
+  // January 6th — Three Kings' Day
+  setLabel(new Date(nextYear, 0, 6), "Three Kings' Day");
+
+  // 3rd Monday in January — MLK Jr. Day
+  setLabel(getNthWeekdayOfMonth(nextYear, 0, 1, 3), 'MLK Jr. Day');
+
+  // 3rd Monday in February & following Tuesday — Presidents' Day / Winter Break
+  const thirdMonFeb = getNthWeekdayOfMonth(nextYear, 1, 1, 3);
+  setLabel(thirdMonFeb, "Presidents' Day");
+  setLabel(addDays(thirdMonFeb, 1), 'Winter Break');
+
+  // Good Friday
+  setLabel(getGoodFridayDate(nextYear), 'Good Friday');
+
+  // Last Monday in May — Memorial Day
+  setLabel(getLastWeekdayOfMonth(nextYear, 4, 1), 'Memorial Day');
+
+  // June 19th — Juneteenth
+  setLabel(new Date(nextYear, 5, 19), 'Juneteenth');
+
+  return labels;
+}
+
 function getDefaultOverrides(startYear) {
   const overrides = {};
   const nextYear = startYear + 1;
@@ -97,17 +220,17 @@ function getDefaultOverrides(startYear) {
     }
   }
 
-  // 1st Monday in September — No School
+  // 1st Monday in September — Labor Day (No School)
   markIfWeekday(getNthWeekdayOfMonth(startYear, 8, 1, 1), 'noschool');
 
-  // 2nd Monday in October — No School
+  // 2nd Monday in October — Indigenous Peoples' Day (No School)
   markIfWeekday(getNthWeekdayOfMonth(startYear, 9, 1, 2), 'noschool');
 
   // 1st Tuesday after the 1st Monday in November — PD Day
   const firstMonNov = getNthWeekdayOfMonth(startYear, 10, 1, 1);
   markIfWeekday(addDays(firstMonNov, 1), 'pd');
 
-  // November 11th — No School
+  // November 11th — Veterans Day (No School)
   markIfWeekday(new Date(startYear, 10, 11), 'noschool');
 
   // 4th Thursday in November + following Friday (No School) & Wednesday before (Half Day - No School PM)
@@ -116,28 +239,34 @@ function getDefaultOverrides(startYear) {
   markIfWeekday(fourthThuNov, 'noschool');
   markIfWeekday(addDays(fourthThuNov, 1), 'noschool');
 
-  // December 24th through January 1st — No School
+  // December 23rd — Day before Christmas Eve (Half Day - No School PM)
+  markIfWeekday(new Date(startYear, 11, 23), 'half');
+
+  // December 24th through January 1st — Winter Break (No School)
   const winterStart = new Date(startYear, 11, 24);
   const winterEnd = new Date(nextYear, 0, 1);
   for (let d = new Date(winterStart); d <= winterEnd; d.setDate(d.getDate() + 1)) {
     markIfWeekday(d, 'noschool');
   }
 
-  // January 6th — No School
+  // January 6th — Three Kings' Day (No School)
   markIfWeekday(new Date(nextYear, 0, 6), 'noschool');
 
-  // 3rd Monday in January — No School
+  // 3rd Monday in January — MLK Jr. Day (No School)
   markIfWeekday(getNthWeekdayOfMonth(nextYear, 0, 1, 3), 'noschool');
 
-  // 3rd Monday in February and the Tuesday following it — No School
+  // 3rd Monday in February and the Tuesday following it — Presidents' Day / Winter Break (No School)
   const thirdMonFeb = getNthWeekdayOfMonth(nextYear, 1, 1, 3);
   markIfWeekday(thirdMonFeb, 'noschool');
   markIfWeekday(addDays(thirdMonFeb, 1), 'noschool');
 
-  // Last Monday in May — No School
+  // Good Friday — No School
+  markIfWeekday(getGoodFridayDate(nextYear), 'noschool');
+
+  // Last Monday in May — Memorial Day (No School)
   markIfWeekday(getLastWeekdayOfMonth(nextYear, 4, 1), 'noschool');
 
-  // June 19th — No School
+  // June 19th — Juneteenth (No School)
   markIfWeekday(new Date(nextYear, 5, 19), 'noschool');
 
   return overrides;
@@ -262,16 +391,14 @@ export async function render(container, { onBack } = {}) {
         if (Number(parsed.startYear) === currentContext.startYear) {
           const parsedOverrides =
             parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {};
-          const hasOverrides = Object.keys(parsedOverrides).length > 0;
 
           state = {
             ...state,
             firstDay: parsed.firstDay || null,
             lastDay: parsed.lastDay || null,
-            overrides:
-              parsed.firstDay || hasOverrides
-                ? parsedOverrides
-                : getDefaultOverrides(currentContext.startYear)
+            overrides: parsed.firstDay
+              ? parsedOverrides
+              : { ...getDefaultOverrides(currentContext.startYear), ...parsedOverrides }
           };
         }
       }
@@ -325,8 +452,8 @@ export async function render(container, { onBack } = {}) {
 
       <div class="cal-legend">
         <span><i class="cal-swatch cal-swatch-full"></i> Full Day (Day 1–6)</span>
-        <span><i class="cal-swatch cal-swatch-half"></i> Half Day (PM: No School)</span>
         <span><i class="cal-swatch cal-swatch-half-pd"></i> Half Day (PM: PD)</span>
+        <span><i class="cal-swatch cal-swatch-half"></i> Half Day (PM: No School)</span>
         <span><i class="cal-swatch cal-swatch-pd"></i> PD Day</span>
         <span><i class="cal-swatch cal-swatch-noschool"></i> No School / Weekend / Unscheduled</span>
       </div>
@@ -408,7 +535,7 @@ export async function render(container, { onBack } = {}) {
   function initSchoolYearDropdown() {
     yearSelect.innerHTML = '';
     const minYear = Math.min(2024, currentContext.startYear - 2);
-    const maxYear = Math.max(2032, currentContext.startYear + 5);
+    const maxYear = Math.max(2050, currentContext.startYear + 24);
     for (let y = minYear; y <= maxYear; y++) {
       const opt = document.createElement('option');
       opt.value = String(y);
@@ -453,7 +580,13 @@ export async function render(container, { onBack } = {}) {
         overrides[iso] = 'pd';
       } else if (/^Day [A-F]$/i.test(dayType)) {
         const pm = String(row.afternoon || '').trim().toLowerCase();
-        overrides[iso] = pm === 'pd' || pm === 'pd day' ? 'half-pd' : 'half';
+        if (pm === 'no school' || pm === 'noschool') {
+          overrides[iso] = 'half';
+        } else if (pm === 'pd' || pm === 'pd day') {
+          overrides[iso] = 'half-pd';
+        } else {
+          overrides[iso] = getDefaultHalfDayOverride(iso);
+        }
       } else if (/^Day [A-F]\s*(?:\/|-|\()?\s*PD\)?$/i.test(dayType)) {
         overrides[iso] = 'half-pd';
       }
@@ -518,6 +651,7 @@ export async function render(container, { onBack } = {}) {
 
   function renderCalendar() {
     const { scheduleMap, stats } = computeSchedule(state);
+    const holidayLabels = getHolidayLabels(state.startYear);
     const monthInfo = SCHOOL_MONTHS[state.currentMonthIdx];
     const year = state.startYear + monthInfo.yearOffset;
     const month = monthInfo.month;
@@ -591,7 +725,7 @@ export async function render(container, { onBack } = {}) {
         const rightBtn = document.createElement('button');
         rightBtn.type = 'button';
         rightBtn.className = `cal-half-side cal-half-right pm-${pmType}`;
-        rightBtn.title = 'Click right side to set second half (No School or PD)';
+        rightBtn.title = 'Click right side to set second half (PD or No School)';
         rightBtn.innerHTML = `
           <div class="cal-cell-top">
             <div class="cal-badges">${badgesHTML}</div>
@@ -616,11 +750,19 @@ export async function render(container, { onBack } = {}) {
         cell.classList.add('is-inactive');
       }
 
+      const holidayName =
+        entry && entry.type === 'noschool' ? holidayLabels[iso] || '' : '';
+
       cell.innerHTML = `
         <div class="cal-cell-top">
           <span class="cal-date-num">${d.getDate()}</span>
           <div class="cal-badges">${badgesHTML}</div>
         </div>
+        ${
+          holidayName
+            ? `<div class="cal-holiday-label" title="${holidayName}">${holidayName}</div>`
+            : ''
+        }
         ${
           entry
             ? `<div class="cal-day-label">${entry.label}</div>`
@@ -684,23 +826,23 @@ export async function render(container, { onBack } = {}) {
 
     dayModalActions.appendChild(
       makeActionBtn(
-        'Afternoon: No School (Dark Grey)',
-        () => {
-          state.overrides[iso] = 'half';
-          commitChange();
-        },
-        { isSelected: currentPm === 'noschool' }
-      )
-    );
-
-    dayModalActions.appendChild(
-      makeActionBtn(
-        'Afternoon: PD (Vibrant Purple)',
+        'Afternoon: PD',
         () => {
           state.overrides[iso] = 'half-pd';
           commitChange();
         },
         { isSelected: currentPm === 'pd' }
+      )
+    );
+
+    dayModalActions.appendChild(
+      makeActionBtn(
+        'Afternoon: No School',
+        () => {
+          state.overrides[iso] = 'half';
+          commitChange();
+        },
+        { isSelected: currentPm === 'noschool' }
       )
     );
 
@@ -734,24 +876,12 @@ export async function render(container, { onBack } = {}) {
         })
       );
       dayModalActions.appendChild(
-        makeActionBtn('Set as First Day — Day A (Half Day / No School PM)', () => {
+        makeActionBtn('Set as First Day — Day A (Half Day)', () => {
           state.firstDay = iso;
           state.overrides = {
             ...getDefaultOverrides(state.startYear),
             ...state.overrides,
-            [iso]: 'half'
-          };
-          state.lastDay = null;
-          commitChange();
-        })
-      );
-      dayModalActions.appendChild(
-        makeActionBtn('Set as First Day — Day A (Half Day / PD PM)', () => {
-          state.firstDay = iso;
-          state.overrides = {
-            ...getDefaultOverrides(state.startYear),
-            ...state.overrides,
-            [iso]: 'half-pd'
+            [iso]: getDefaultHalfDayOverride(iso)
           };
           state.lastDay = null;
           commitChange();
@@ -774,18 +904,10 @@ export async function render(container, { onBack } = {}) {
         })
       );
       dayModalActions.appendChild(
-        makeActionBtn('Move First Day Here — Day A (Half Day / No School PM)', () => {
+        makeActionBtn('Move First Day Here — Day A (Half Day)', () => {
           restoreDefaultsForRange(iso, prevFirstDay);
           state.firstDay = iso;
-          state.overrides[iso] = 'half';
-          commitChange();
-        })
-      );
-      dayModalActions.appendChild(
-        makeActionBtn('Move First Day Here — Day A (Half Day / PD PM)', () => {
-          restoreDefaultsForRange(iso, prevFirstDay);
-          state.firstDay = iso;
-          state.overrides[iso] = 'half-pd';
+          state.overrides[iso] = getDefaultHalfDayOverride(iso);
           commitChange();
         })
       );
@@ -795,13 +917,18 @@ export async function render(container, { onBack } = {}) {
 
     // Case 3: Active school day (or after Last Day)
     const { scheduleMap } = computeSchedule(state);
+    const holidayLabels = getHolidayLabels(state.startYear);
     const current = scheduleMap[iso];
     if (current) {
       const pmSuffix =
         current.type === 'half'
           ? ` — PM: ${current.pmType === 'pd' ? 'PD' : 'No School'}`
           : '';
-      dayModalSub.textContent = `Currently scheduled as: ${current.label}${pmSuffix}`;
+      const holidaySuffix =
+        current.type === 'noschool' && holidayLabels[iso]
+          ? ` (${holidayLabels[iso]})`
+          : '';
+      dayModalSub.textContent = `Currently scheduled as: ${current.label}${pmSuffix}${holidaySuffix}`;
     } else {
       dayModalSub.textContent = 'Currently after the Last Day of School.';
     }
@@ -814,17 +941,11 @@ export async function render(container, { onBack } = {}) {
       })
     );
 
+    const defaultHalfPmText =
+      getDefaultHalfDayOverride(iso) === 'half-pd' ? 'PM: PD' : 'PM: No School';
     dayModalActions.appendChild(
-      makeActionBtn('Half Day — PM: No School (Auto-assigns Day A–F & shifts days)', () => {
-        state.overrides[iso] = 'half';
-        if (state.lastDay && iso > state.lastDay) state.lastDay = iso;
-        commitChange();
-      })
-    );
-
-    dayModalActions.appendChild(
-      makeActionBtn('Half Day — PM: PD (Auto-assigns Day A–F & shifts days)', () => {
-        state.overrides[iso] = 'half-pd';
+      makeActionBtn(`Half Day (${defaultHalfPmText} — auto-assigns Day A–F & shifts days)`, () => {
+        state.overrides[iso] = getDefaultHalfDayOverride(iso);
         if (state.lastDay && iso > state.lastDay) state.lastDay = iso;
         commitChange();
       })
@@ -877,7 +998,7 @@ export async function render(container, { onBack } = {}) {
       dayModalActions.appendChild(
         makeActionBtn('Set as New First Day (Day A — Half Day)', () => {
           state.firstDay = iso;
-          state.overrides[iso] = 'half';
+          state.overrides[iso] = getDefaultHalfDayOverride(iso);
           Object.keys(state.overrides).forEach((k) => {
             if (k < iso) delete state.overrides[k];
           });
