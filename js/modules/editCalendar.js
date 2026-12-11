@@ -278,6 +278,9 @@ export async function render(container, { onBack } = {}) {
           <button id="cal-btn-sync" class="btn-primary cal-sync-btn" type="button">
             Save to Master Schedule
           </button>
+          <button id="cal-btn-reset" class="btn-danger cal-reset-btn" type="button">
+            Reset Calendar
+          </button>
         </div>
         <div class="cal-topbar-group cal-topbar-right">
           <span id="cal-school-day-count" class="cal-day-count-badge">Total School Days: 0</span>
@@ -325,6 +328,26 @@ export async function render(container, { onBack } = {}) {
           </div>
         </div>
       </dialog>
+
+      <!-- Reset Calendar Confirmation Modal -->
+      <dialog id="cal-reset-modal" class="modal cal-modal">
+        <div class="modal-content cal-modal-content">
+          <div class="edit-modal-header">
+            <h3>Reset Calendar?</h3>
+            <button id="cal-reset-close-x" class="icon-close-btn" type="button" aria-label="Close">&times;</button>
+          </div>
+          <p class="cal-modal-sub">
+            Are you sure you want to reset the entire calendar and clear all scheduled days?
+          </p>
+          <div class="cal-reset-warning">
+            Warning: This will erase all calendar settings, custom day assignments, and synced Master Schedule entries. This action cannot be undone.
+          </div>
+          <div class="cal-modal-footer">
+            <button id="cal-reset-cancel" class="btn-secondary" type="button">Cancel</button>
+            <button id="cal-reset-confirm" class="btn-danger" type="button">Yes, Reset Everything</button>
+          </div>
+        </div>
+      </dialog>
     </section>
   `;
 
@@ -338,6 +361,7 @@ export async function render(container, { onBack } = {}) {
   const nextMonthBtn = root.querySelector('#cal-btn-next-month');
   const grid = root.querySelector('#cal-calendar-grid');
   const syncBtn = root.querySelector('#cal-btn-sync');
+  const resetBtn = root.querySelector('#cal-btn-reset');
 
   const dayModal = root.querySelector('#cal-day-modal');
   const dayModalTitle = root.querySelector('#cal-modal-date-title');
@@ -345,6 +369,11 @@ export async function render(container, { onBack } = {}) {
   const dayModalActions = root.querySelector('#cal-modal-actions');
   const closeDayModalBtn = root.querySelector('#cal-btn-close-modal');
   const xDayModalBtn = root.querySelector('#cal-btn-x-day-modal');
+
+  const resetModal = root.querySelector('#cal-reset-modal');
+  const resetCloseX = root.querySelector('#cal-reset-close-x');
+  const resetCancelBtn = root.querySelector('#cal-reset-cancel');
+  const resetConfirmBtn = root.querySelector('#cal-reset-confirm');
 
   let syncLabelTimer = null;
 
@@ -764,6 +793,43 @@ export async function render(container, { onBack } = {}) {
   syncBtn.addEventListener('click', () => {
     const { exportList } = computeSchedule(state);
     syncToGoogleSheet(exportList);
+  });
+
+  resetBtn.addEventListener('click', () => {
+    resetModal.showModal();
+  });
+
+  const closeResetModal = () => {
+    if (!resetConfirmBtn.disabled) resetModal.close();
+  };
+  resetCloseX.addEventListener('click', closeResetModal);
+  resetCancelBtn.addEventListener('click', closeResetModal);
+  resetModal.addEventListener('click', (e) => {
+    if (e.target === resetModal) closeResetModal();
+  });
+
+  resetConfirmBtn.addEventListener('click', async () => {
+    resetConfirmBtn.disabled = true;
+    resetCancelBtn.disabled = true;
+    resetCloseX.disabled = true;
+    resetConfirmBtn.textContent = 'Resetting...';
+
+    try {
+      state.firstDay = null;
+      state.lastDay = null;
+      state.overrides = getDefaultOverrides(state.startYear);
+      localStorage.removeItem(STORAGE_KEY);
+      renderCalendar();
+      await syncToGoogleSheet([]);
+      if (root.isConnected) resetModal.close();
+    } finally {
+      if (root.isConnected) {
+        resetConfirmBtn.disabled = false;
+        resetCancelBtn.disabled = false;
+        resetCloseX.disabled = false;
+        resetConfirmBtn.textContent = 'Yes, Reset Everything';
+      }
+    }
   });
 
   closeDayModalBtn.addEventListener('click', () => dayModal.close());
