@@ -581,8 +581,12 @@ body.is-calendar-view #app-viewport.container {
   --cal-pd-bg: #9333ea;
   --cal-pd-border: #7e22ce;
   --cal-pd-text: #6b21a8;
+  --cal-conf-bg: #0d9488;
+  --cal-conf-border: #0f766e;
+  --cal-conf-text: #115e59;
   --cal-first-badge: #16a34a;
   --cal-last-badge: #dc2626;
+  --cal-meeting-badge: #1e40af;
 
   display: flex;
   flex-direction: column;
@@ -816,7 +820,7 @@ body.is-calendar-view #app-viewport.container {
   color: #ffffff;
 }
 
-/* Split Half-Day Squares (Left: normal school day, Right: No School or PD) */
+/* Split Half-Day Squares (Left: normal school day, Right: No School, PD, or Conferences) */
 .cal-day-cell.is-split {
   padding: 0;
   display: grid;
@@ -865,6 +869,11 @@ body.is-calendar-view #app-viewport.container {
   color: #ffffff;
 }
 
+.cal-half-right.pm-conf {
+  background: var(--cal-conf-bg);
+  color: #ffffff;
+}
+
 .cal-half-right:hover,
 .cal-half-right:focus-visible {
   box-shadow: inset 0 0 0 2px #ffffff;
@@ -894,6 +903,7 @@ body.is-calendar-view #app-viewport.container {
   flex-direction: column;
   gap: 2px;
   align-items: flex-end;
+  min-width: 0;
 }
 
 .cal-badge {
@@ -904,6 +914,10 @@ body.is-calendar-view #app-viewport.container {
   color: #ffffff;
   text-transform: uppercase;
   line-height: 1.15;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cal-badge-first {
@@ -912,6 +926,10 @@ body.is-calendar-view #app-viewport.container {
 
 .cal-badge-last {
   background: var(--cal-last-badge);
+}
+
+.cal-badge-staff-meeting {
+  background: var(--cal-meeting-badge);
 }
 
 .cal-holiday-label {
@@ -957,6 +975,12 @@ body.is-calendar-view #app-viewport.container {
   background: #ffffff;
   color: var(--cal-pd-text);
   border: 1px solid var(--cal-pd-border);
+}
+
+.cal-half-right.pm-conf .cal-day-label {
+  background: #ffffff;
+  color: var(--cal-conf-text);
+  border: 1px solid var(--cal-conf-border);
 }
 
 .cal-day-cell.type-noschool .cal-day-label,
@@ -1015,6 +1039,14 @@ body.is-calendar-view #app-viewport.container {
     to right,
     var(--cal-full-bg) 50%,
     var(--cal-pd-bg) 50%
+  );
+}
+
+.cal-swatch-half-conf {
+  background: linear-gradient(
+    to right,
+    var(--cal-full-bg) 50%,
+    var(--cal-conf-bg) 50%
   );
 }
 
