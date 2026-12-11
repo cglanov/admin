@@ -219,8 +219,7 @@ function computeSchedule(state) {
   };
 }
 
-export async function render(container) {
-  const tabName = SHEETS_CONFIG.calendar.tabs.masterSchedule || 'master schedule';
+export async function render(container, { onBack } = {}) {
   const scriptUrl =
     SHEETS_CONFIG.calendar.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint || '';
   const currentContext = getCurrentSchoolYearContext();
@@ -269,39 +268,30 @@ export async function render(container) {
 
   container.innerHTML = `
     <section class="cal-module">
-      <div class="module-header">
-        <div>
-          <h2>Edit Calendar</h2>
-          <p class="module-subtitle">Configure the August–June school rotation synced to <strong>${tabName}</strong>.</p>
-        </div>
-        <div class="cal-header-badges">
-          <span id="cal-school-day-count" class="cal-day-count-badge">Total School Days: 0</span>
-          <span id="cal-sync-status" class="count-badge">Not synced</span>
-        </div>
-      </div>
-
       <div class="cal-topbar">
-        <div class="cal-topbar-group">
-          <label for="cal-school-year-select" class="cal-label">School Year:</label>
-          <select id="cal-school-year-select" class="cal-year-select"></select>
+        <div class="cal-topbar-group cal-topbar-left">
+          <h2 class="cal-title">Edit Calendar</h2>
+          <div class="cal-year-control">
+            <label for="cal-school-year-select" class="cal-label">School Year:</label>
+            <select id="cal-school-year-select" class="cal-year-select"></select>
+          </div>
+          <button id="cal-btn-sync" class="btn-primary cal-sync-btn" type="button">
+            Save to Master Schedule
+          </button>
         </div>
-        <div class="cal-topbar-group">
-          <button id="cal-btn-sync" class="btn-primary" type="button">Save to Master Schedule</button>
+        <div class="cal-topbar-group cal-topbar-right">
+          <span id="cal-school-day-count" class="cal-day-count-badge">Total School Days: 0</span>
+          <button id="cal-btn-main-menu" class="btn-secondary" type="button">&larr; Main Menu</button>
         </div>
-      </div>
-
-      <div id="cal-status-banner" class="cal-banner">
-        <span id="cal-banner-text">Step 1: Click any weekday square below to set it as the First Day of School.</span>
-        <button id="cal-btn-reset" class="btn-secondary cal-btn-compact" type="button">Reset Calendar</button>
       </div>
 
       <div class="cal-month-nav">
-        <button id="cal-btn-prev-month" class="btn-secondary" type="button">&larr; Previous Month</button>
+        <button id="cal-btn-prev-month" class="btn-secondary cal-nav-btn" type="button">&larr; Previous Month</button>
         <h3 id="cal-month-title"></h3>
-        <button id="cal-btn-next-month" class="btn-secondary" type="button">Next Month &rarr;</button>
+        <button id="cal-btn-next-month" class="btn-secondary cal-nav-btn" type="button">Next Month &rarr;</button>
       </div>
 
-      <div class="cal-grid-scroll">
+      <div class="cal-grid-wrap">
         <div class="cal-weekday-headers">
           <div>Sunday</div>
           <div>Monday</div>
@@ -342,14 +332,11 @@ export async function render(container) {
   const root = container.querySelector('.cal-module');
   const yearSelect = root.querySelector('#cal-school-year-select');
   const schoolDayCountEl = root.querySelector('#cal-school-day-count');
-  const syncStatusEl = root.querySelector('#cal-sync-status');
-  const banner = root.querySelector('#cal-status-banner');
-  const bannerText = root.querySelector('#cal-banner-text');
+  const mainMenuBtn = root.querySelector('#cal-btn-main-menu');
   const monthTitle = root.querySelector('#cal-month-title');
   const prevMonthBtn = root.querySelector('#cal-btn-prev-month');
   const nextMonthBtn = root.querySelector('#cal-btn-next-month');
   const grid = root.querySelector('#cal-calendar-grid');
-  const resetBtn = root.querySelector('#cal-btn-reset');
   const syncBtn = root.querySelector('#cal-btn-sync');
 
   const dayModal = root.querySelector('#cal-day-modal');
@@ -358,6 +345,19 @@ export async function render(container) {
   const dayModalActions = root.querySelector('#cal-modal-actions');
   const closeDayModalBtn = root.querySelector('#cal-btn-close-modal');
   const xDayModalBtn = root.querySelector('#cal-btn-x-day-modal');
+
+  let syncLabelTimer = null;
+
+  function setSyncButtonFeedback(label, durationMs = 2000) {
+    if (!root.isConnected) return;
+    if (syncLabelTimer) clearTimeout(syncLabelTimer);
+    syncBtn.textContent = label;
+    if (durationMs > 0) {
+      syncLabelTimer = setTimeout(() => {
+        if (root.isConnected) syncBtn.textContent = 'Save to Master Schedule';
+      }, durationMs);
+    }
+  }
 
   function initSchoolYearDropdown() {
     yearSelect.innerHTML = '';
@@ -370,11 +370,6 @@ export async function render(container) {
       yearSelect.appendChild(opt);
     }
     yearSelect.value = String(state.startYear);
-  }
-
-  function setSyncStatus(text) {
-    if (!root.isConnected) return;
-    syncStatusEl.textContent = text;
   }
 
   function reconstructStateFromRows(rows) {
@@ -430,22 +425,23 @@ export async function render(container) {
 
   async function syncToGoogleSheet(exportList) {
     if (!scriptUrl) {
-      setSyncStatus('Saved locally (no Sheets URL configured)');
+      setSyncButtonFeedback('Saved Locally');
       return;
     }
 
-    setSyncStatus('Syncing to Google Sheet...');
     syncBtn.disabled = true;
+    setSyncButtonFeedback('Saving...', 0);
     try {
       const data = await saveCalendarSchedule(exportList, scriptUrl);
       if (!root.isConnected) return;
       if (data.status === 'success') {
-        setSyncStatus(`Synced ${data.savedCount} days to '${tabName}'`);
+        setSyncButtonFeedback(`Saved (${data.savedCount} days)`);
       } else {
-        setSyncStatus(`Sync error: ${data.message || 'Unknown'}`);
+        setSyncButtonFeedback('Save Failed', 2500);
+        console.error('Calendar sync error:', data.message || 'Unknown');
       }
     } catch (err) {
-      setSyncStatus('Sync failed (check Apps Script permissions)');
+      setSyncButtonFeedback('Save Failed', 2500);
       console.error('Calendar sync failed:', err);
     } finally {
       if (root.isConnected) syncBtn.disabled = false;
@@ -453,12 +449,8 @@ export async function render(container) {
   }
 
   async function loadFromGoogleSheet() {
-    if (!scriptUrl) {
-      setSyncStatus('No Sheets URL configured');
-      return;
-    }
+    if (!scriptUrl) return;
 
-    setSyncStatus('Loading from Google Sheet...');
     try {
       const data = await getCalendarSchedule(scriptUrl);
       if (!root.isConnected) return;
@@ -467,15 +459,9 @@ export async function render(container) {
         if (applied) {
           saveLocalState();
           renderCalendar();
-          setSyncStatus(`Loaded ${data.rows.length} days from sheet`);
-        } else {
-          setSyncStatus(`No sheet rows for ${state.startYear}–${state.startYear + 1} yet`);
         }
-      } else {
-        setSyncStatus('Sheet ready (no schedule rows yet)');
       }
     } catch (err) {
-      setSyncStatus('Could not load from sheet');
       console.error('Calendar load failed:', err);
     }
   }
@@ -492,18 +478,6 @@ export async function render(container) {
     monthTitle.textContent = `${monthInfo.name} ${year}`;
     prevMonthBtn.disabled = state.currentMonthIdx === 0;
     nextMonthBtn.disabled = state.currentMonthIdx === SCHOOL_MONTHS.length - 1;
-
-    if (!state.firstDay) {
-      banner.classList.remove('is-ready');
-      bannerText.textContent =
-        'Step 1: Click any weekday square below to set it as the First Day of School.';
-    } else {
-      banner.classList.add('is-ready');
-      const lastInfo = state.lastDay
-        ? ` | Last Day: ${state.lastDay}`
-        : ' | Runs through end of June';
-      bannerText.textContent = `First Day: ${state.firstDay}${lastInfo} — Click any weekday to edit.`;
-    }
 
     grid.innerHTML = '';
 
@@ -577,8 +551,12 @@ export async function render(container) {
         const blank = document.createElement('div');
         blank.className = 'cal-day-cell is-empty';
         grid.appendChild(blank);
+        renderedCells++;
       }
     }
+
+    // Divide available viewport height evenly across this month's week rows (4, 5, or 6)
+    grid.style.setProperty('--cal-rows', String(renderedCells / 7));
   }
 
   function makeActionBtn(label, onClick) {
@@ -748,6 +726,14 @@ export async function render(container) {
   }
 
   // --- Event Listeners ---
+  mainMenuBtn.addEventListener('click', () => {
+    if (typeof onBack === 'function') {
+      onBack();
+    } else {
+      document.getElementById('back-to-hub-btn')?.click();
+    }
+  });
+
   prevMonthBtn.addEventListener('click', () => {
     if (state.currentMonthIdx > 0) {
       state.currentMonthIdx--;
@@ -773,15 +759,6 @@ export async function render(container) {
     state.overrides = getDefaultOverrides(state.startYear);
     saveLocalState();
     renderCalendar();
-    setSyncStatus('Unsaved (new school year selected)');
-  });
-
-  resetBtn.addEventListener('click', () => {
-    if (!confirm('Reset the entire calendar for this school year?')) return;
-    state.firstDay = null;
-    state.lastDay = null;
-    state.overrides = getDefaultOverrides(state.startYear);
-    commitChange();
   });
 
   syncBtn.addEventListener('click', () => {
