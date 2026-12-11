@@ -17,6 +17,7 @@ const LAUNCHER_SHORTCUT = {
 let launcherModal = null;
 
 function renderStartScreen() {
+  document.body.classList.remove('is-calendar-view');
   backBtn.classList.add('hidden');
   viewport.innerHTML = '';
 
@@ -61,14 +62,19 @@ async function handleFeatureClick(feature, { bypassReadyCheck = false } = {}) {
     return;
   }
 
+  const isCalendar = feature.id === 'edit-calendar';
+
   try {
+    document.body.classList.toggle('is-calendar-view', isCalendar);
     viewport.innerHTML = `<p>Loading ${feature.label}...</p>`;
-    backBtn.classList.remove('hidden');
+    backBtn.classList.toggle('hidden', isCalendar);
 
     const module = await import(feature.modulePath);
     viewport.innerHTML = '';
-    await module.render(viewport);
+    await module.render(viewport, { onBack: renderStartScreen });
   } catch (error) {
+    document.body.classList.remove('is-calendar-view');
+    backBtn.classList.remove('hidden');
     console.error(`Failed to load module "${feature.label}":`, error);
     viewport.innerHTML = `
       <p>Unable to load <strong>${feature.label}</strong>. Check the console for details.</p>
