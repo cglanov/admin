@@ -914,6 +914,20 @@ body.is-calendar-view #app-viewport.container {
   background: var(--cal-last-badge);
 }
 
+.cal-holiday-label {
+  font-size: clamp(0.64rem, 1.05vh, 0.76rem);
+  font-weight: 500;
+  color: #8b949e;
+  opacity: 0.9;
+  text-align: center;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 0.15rem;
+}
+
 .cal-day-label {
   margin-top: 0.2rem;
   font-weight: 700;
