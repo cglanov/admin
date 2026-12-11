@@ -110,7 +110,7 @@ function getDefaultOverrides(startYear) {
   // November 11th — No School
   markIfWeekday(new Date(startYear, 10, 11), 'noschool');
 
-  // 4th Thursday in November + following Friday (No School) & Wednesday before (Half Day)
+  // 4th Thursday in November + following Friday (No School) & Wednesday before (Half Day - No School PM)
   const fourthThuNov = getNthWeekdayOfMonth(startYear, 10, 4, 4);
   markIfWeekday(addDays(fourthThuNov, -1), 'half');
   markIfWeekday(fourthThuNov, 'noschool');
@@ -149,6 +149,7 @@ function computeSchedule(state) {
   const exportList = [];
   let fullDays = 0;
   let halfDays = 0;
+  let halfPdDays = 0;
   let pdDays = 0;
 
   // Preview pre-marked holidays/PD/half days even before the First Day is picked
@@ -158,14 +159,18 @@ function computeSchedule(state) {
         scheduleMap[iso] = { type: 'noschool', label: 'No School' };
       } else if (override === 'pd') {
         scheduleMap[iso] = { type: 'pd', label: 'PD Day' };
-      } else if (override === 'half') {
-        scheduleMap[iso] = { type: 'half', label: 'Half Day' };
+      } else if (override === 'half' || override === 'half-pd') {
+        scheduleMap[iso] = {
+          type: 'half',
+          pmType: override === 'half-pd' ? 'pd' : 'noschool',
+          label: 'Half Day'
+        };
       }
     });
     return {
       scheduleMap,
       exportList,
-      stats: { schoolDays: 0, fullDays: 0, halfDays: 0, pdDays: 0 }
+      stats: { schoolDays: 0, fullDays: 0, halfDays: 0, halfPdDays: 0, pdDays: 0 }
     };
   }
 
@@ -189,21 +194,31 @@ function computeSchedule(state) {
       scheduleMap[iso] = { type: 'pd', label: 'PD Day' };
       pdDays++;
       // Does not advance fullCounter or halfIndex; included in spreadsheet
-      exportList.push({ date: iso, dayType: 'PD Day' });
-    } else if (override === 'half') {
+      exportList.push({ date: iso, dayType: 'PD Day', afternoon: '' });
+    } else if (override === 'half' || override === 'half-pd') {
       const letter = HALF_LETTERS[halfIndex];
       const label = `Day ${letter}`;
-      scheduleMap[iso] = { type: 'half', label };
+      const isPmPd = override === 'half-pd';
+      scheduleMap[iso] = {
+        type: 'half',
+        pmType: isPmPd ? 'pd' : 'noschool',
+        label
+      };
       halfIndex = (halfIndex + 1) % 6;
       halfDays++;
+      if (isPmPd) halfPdDays++;
       // Full day number pauses and shifts forward to the next full school day
-      exportList.push({ date: iso, dayType: label });
+      exportList.push({
+        date: iso,
+        dayType: label,
+        afternoon: isPmPd ? 'PD' : 'No School'
+      });
     } else {
       const label = `Day ${fullCounter}`;
       scheduleMap[iso] = { type: 'full', label };
       fullCounter = (fullCounter % 6) + 1;
       fullDays++;
-      exportList.push({ date: iso, dayType: label });
+      exportList.push({ date: iso, dayType: label, afternoon: '' });
     }
   }
 
@@ -214,6 +229,7 @@ function computeSchedule(state) {
       schoolDays: fullDays + halfDays,
       fullDays,
       halfDays,
+      halfPdDays,
       pdDays
     }
   };
@@ -309,7 +325,8 @@ export async function render(container, { onBack } = {}) {
 
       <div class="cal-legend">
         <span><i class="cal-swatch cal-swatch-full"></i> Full Day (Day 1–6)</span>
-        <span><i class="cal-swatch cal-swatch-half"></i> Half Day (Day A–F)</span>
+        <span><i class="cal-swatch cal-swatch-half"></i> Half Day (PM: No School)</span>
+        <span><i class="cal-swatch cal-swatch-half-pd"></i> Half Day (PM: PD)</span>
         <span><i class="cal-swatch cal-swatch-pd"></i> PD Day</span>
         <span><i class="cal-swatch cal-swatch-noschool"></i> No School / Weekend / Unscheduled</span>
       </div>
@@ -416,7 +433,7 @@ export async function render(container, { onBack } = {}) {
 
     const rowLookup = {};
     sorted.forEach((r) => {
-      rowLookup[r.date] = r.dayType;
+      rowLookup[r.date] = r;
     });
 
     const overrides = {};
@@ -426,7 +443,8 @@ export async function render(container, { onBack } = {}) {
     for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
       if (!isWeekday(d)) continue;
       const iso = toISO(d);
-      const dayType = rowLookup[iso];
+      const row = rowLookup[iso];
+      const dayType = row ? row.dayType : '';
 
       if (!dayType) {
         // Weekday between first day and last day absent from sheet = No School
@@ -434,7 +452,10 @@ export async function render(container, { onBack } = {}) {
       } else if (dayType === 'PD Day') {
         overrides[iso] = 'pd';
       } else if (/^Day [A-F]$/i.test(dayType)) {
-        overrides[iso] = 'half';
+        const pm = String(row.afternoon || '').trim().toLowerCase();
+        overrides[iso] = pm === 'pd' || pm === 'pd day' ? 'half-pd' : 'half';
+      } else if (/^Day [A-F]\s*(?:\/|-|\()?\s*PD\)?$/i.test(dayType)) {
+        overrides[iso] = 'half-pd';
       }
     }
 
@@ -502,7 +523,8 @@ export async function render(container, { onBack } = {}) {
     const month = monthInfo.month;
 
     schoolDayCountEl.textContent = `Total School Days: ${stats.schoolDays}`;
-    schoolDayCountEl.title = `Full Days: ${stats.fullDays} | Half Days: ${stats.halfDays} | PD Days: ${stats.pdDays}`;
+    const halfPdNote = stats.halfPdDays > 0 ? ` (${stats.halfPdDays} w/ PM PD)` : '';
+    schoolDayCountEl.title = `Full Days: ${stats.fullDays} | Half Days: ${stats.halfDays}${halfPdNote} | PD Days: ${stats.pdDays}`;
 
     monthTitle.textContent = `${monthInfo.name} ${year}`;
     prevMonthBtn.disabled = state.currentMonthIdx === 0;
@@ -539,6 +561,51 @@ export async function render(container, { onBack } = {}) {
 
       const iso = toISO(d);
       const entry = scheduleMap[iso];
+      const isFirst = state.firstDay === iso;
+      const isLast = state.lastDay === iso;
+
+      let badgesHTML = '';
+      if (isFirst) badgesHTML += '<span class="cal-badge cal-badge-first">First Day</span>';
+      if (isLast) badgesHTML += '<span class="cal-badge cal-badge-last">Last Day</span>';
+
+      // Split interactive cell for Half Days (Left: Day settings | Right: Second-half PM settings)
+      if (entry && entry.type === 'half') {
+        const pmType = entry.pmType === 'pd' ? 'pd' : 'noschool';
+        const pmLabel = pmType === 'pd' ? 'PD' : 'No School';
+
+        const splitCell = document.createElement('div');
+        splitCell.className = `cal-day-cell is-split type-half${pmType === 'pd' ? ' type-half-pd' : ''}`;
+
+        const leftBtn = document.createElement('button');
+        leftBtn.type = 'button';
+        leftBtn.className = 'cal-half-side cal-half-left';
+        leftBtn.title = 'Click to edit day settings';
+        leftBtn.innerHTML = `
+          <div class="cal-cell-top">
+            <span class="cal-date-num">${d.getDate()}</span>
+          </div>
+          <div class="cal-day-label">${entry.label}</div>
+        `;
+        leftBtn.addEventListener('click', () => openDayModal(iso));
+
+        const rightBtn = document.createElement('button');
+        rightBtn.type = 'button';
+        rightBtn.className = `cal-half-side cal-half-right pm-${pmType}`;
+        rightBtn.title = 'Click right side to set second half (No School or PD)';
+        rightBtn.innerHTML = `
+          <div class="cal-cell-top">
+            <div class="cal-badges">${badgesHTML}</div>
+          </div>
+          <div class="cal-day-label cal-half-pm-label">${pmLabel}</div>
+        `;
+        rightBtn.addEventListener('click', () => openHalfDayPmModal(iso));
+
+        splitCell.append(leftBtn, rightBtn);
+        grid.appendChild(splitCell);
+        renderedCells++;
+        continue;
+      }
+
       const cell = document.createElement('button');
       cell.type = 'button';
       cell.className = 'cal-day-cell';
@@ -548,13 +615,6 @@ export async function render(container, { onBack } = {}) {
       } else {
         cell.classList.add('is-inactive');
       }
-
-      const isFirst = state.firstDay === iso;
-      const isLast = state.lastDay === iso;
-
-      let badgesHTML = '';
-      if (isFirst) badgesHTML += '<span class="cal-badge cal-badge-first">First Day</span>';
-      if (isLast) badgesHTML += '<span class="cal-badge cal-badge-last">Last Day</span>';
 
       cell.innerHTML = `
         <div class="cal-cell-top">
@@ -588,13 +648,13 @@ export async function render(container, { onBack } = {}) {
     grid.style.setProperty('--cal-rows', String(renderedCells / 7));
   }
 
-  function makeActionBtn(label, onClick) {
+  function makeActionBtn(label, onClick, { isSelected = false, keepOpen = false } = {}) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'cal-action-btn';
+    btn.className = `cal-action-btn${isSelected ? ' is-selected' : ''}`;
     btn.textContent = label;
     btn.addEventListener('click', () => {
-      dayModal.close();
+      if (!keepOpen) dayModal.close();
       onClick();
     });
     return btn;
@@ -616,6 +676,47 @@ export async function render(container, { onBack } = {}) {
     });
   }
 
+  function openHalfDayPmModal(iso) {
+    const currentPm = state.overrides[iso] === 'half-pd' ? 'pd' : 'noschool';
+    dayModalTitle.textContent = `${formatDisplayDate(iso)} — Second Half`;
+    dayModalSub.textContent = `Currently set to: ${currentPm === 'pd' ? 'PD (Afternoon)' : 'No School (Afternoon)'}`;
+    dayModalActions.innerHTML = '';
+
+    dayModalActions.appendChild(
+      makeActionBtn(
+        'Afternoon: No School (Dark Grey)',
+        () => {
+          state.overrides[iso] = 'half';
+          commitChange();
+        },
+        { isSelected: currentPm === 'noschool' }
+      )
+    );
+
+    dayModalActions.appendChild(
+      makeActionBtn(
+        'Afternoon: PD (Vibrant Purple)',
+        () => {
+          state.overrides[iso] = 'half-pd';
+          commitChange();
+        },
+        { isSelected: currentPm === 'pd' }
+      )
+    );
+
+    dayModalActions.appendChild(
+      makeActionBtn(
+        'Edit Full Day Settings...',
+        () => {
+          openDayModal(iso);
+        },
+        { keepOpen: true }
+      )
+    );
+
+    if (!dayModal.open) dayModal.showModal();
+  }
+
   function openDayModal(iso) {
     dayModalTitle.textContent = formatDisplayDate(iso);
     dayModalActions.innerHTML = '';
@@ -626,24 +727,37 @@ export async function render(container, { onBack } = {}) {
       dayModalActions.appendChild(
         makeActionBtn('Set as First Day — Day 1 (Full Day)', () => {
           state.firstDay = iso;
-          state.overrides = getDefaultOverrides(state.startYear);
+          state.overrides = { ...getDefaultOverrides(state.startYear), ...state.overrides };
           delete state.overrides[iso];
           state.lastDay = null;
           commitChange();
         })
       );
       dayModalActions.appendChild(
-        makeActionBtn('Set as First Day — Day A (Half Day)', () => {
+        makeActionBtn('Set as First Day — Day A (Half Day / No School PM)', () => {
           state.firstDay = iso;
           state.overrides = {
             ...getDefaultOverrides(state.startYear),
+            ...state.overrides,
             [iso]: 'half'
           };
           state.lastDay = null;
           commitChange();
         })
       );
-      dayModal.showModal();
+      dayModalActions.appendChild(
+        makeActionBtn('Set as First Day — Day A (Half Day / PD PM)', () => {
+          state.firstDay = iso;
+          state.overrides = {
+            ...getDefaultOverrides(state.startYear),
+            ...state.overrides,
+            [iso]: 'half-pd'
+          };
+          state.lastDay = null;
+          commitChange();
+        })
+      );
+      if (!dayModal.open) dayModal.showModal();
       return;
     }
 
@@ -660,23 +774,37 @@ export async function render(container, { onBack } = {}) {
         })
       );
       dayModalActions.appendChild(
-        makeActionBtn('Move First Day Here — Day A (Half Day)', () => {
+        makeActionBtn('Move First Day Here — Day A (Half Day / No School PM)', () => {
           restoreDefaultsForRange(iso, prevFirstDay);
           state.firstDay = iso;
           state.overrides[iso] = 'half';
           commitChange();
         })
       );
-      dayModal.showModal();
+      dayModalActions.appendChild(
+        makeActionBtn('Move First Day Here — Day A (Half Day / PD PM)', () => {
+          restoreDefaultsForRange(iso, prevFirstDay);
+          state.firstDay = iso;
+          state.overrides[iso] = 'half-pd';
+          commitChange();
+        })
+      );
+      if (!dayModal.open) dayModal.showModal();
       return;
     }
 
     // Case 3: Active school day (or after Last Day)
     const { scheduleMap } = computeSchedule(state);
     const current = scheduleMap[iso];
-    dayModalSub.textContent = current
-      ? `Currently scheduled as: ${current.label}`
-      : 'Currently after the Last Day of School.';
+    if (current) {
+      const pmSuffix =
+        current.type === 'half'
+          ? ` — PM: ${current.pmType === 'pd' ? 'PD' : 'No School'}`
+          : '';
+      dayModalSub.textContent = `Currently scheduled as: ${current.label}${pmSuffix}`;
+    } else {
+      dayModalSub.textContent = 'Currently after the Last Day of School.';
+    }
 
     dayModalActions.appendChild(
       makeActionBtn('Full Day (Rotating Day 1–6)', () => {
@@ -687,8 +815,16 @@ export async function render(container, { onBack } = {}) {
     );
 
     dayModalActions.appendChild(
-      makeActionBtn('Half Day (Auto-assigns Day A–F & shifts following days)', () => {
+      makeActionBtn('Half Day — PM: No School (Auto-assigns Day A–F & shifts days)', () => {
         state.overrides[iso] = 'half';
+        if (state.lastDay && iso > state.lastDay) state.lastDay = iso;
+        commitChange();
+      })
+    );
+
+    dayModalActions.appendChild(
+      makeActionBtn('Half Day — PM: PD (Auto-assigns Day A–F & shifts days)', () => {
+        state.overrides[iso] = 'half-pd';
         if (state.lastDay && iso > state.lastDay) state.lastDay = iso;
         commitChange();
       })
@@ -751,7 +887,7 @@ export async function render(container, { onBack } = {}) {
       );
     }
 
-    dayModal.showModal();
+    if (!dayModal.open) dayModal.showModal();
   }
 
   // --- Event Listeners ---
