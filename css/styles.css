@@ -545,6 +545,7 @@ body {
   color: #116329;
   font-weight: 700;
 }
+
 /* =========================================================
    Edit Calendar Module (Full-Viewport Layout)
    ========================================================= */
@@ -577,11 +578,8 @@ body.is-calendar-view #app-viewport.container {
   --cal-full-bg: #eff6ff;
   --cal-full-border: #93c5fd;
   --cal-full-text: #1e40af;
-  --cal-half-bg: #fef3c7;
-  --cal-half-border: #fcd34d;
-  --cal-half-text: #92400e;
-  --cal-pd-bg: #f3e8ff;
-  --cal-pd-border: #d8b4fe;
+  --cal-pd-bg: #9333ea;
+  --cal-pd-border: #7e22ce;
   --cal-pd-text: #6b21a8;
   --cal-first-badge: #16a34a;
   --cal-last-badge: #dc2626;
@@ -787,8 +785,8 @@ body.is-calendar-view #app-viewport.container {
   border-right: none;
 }
 
-.cal-day-cell:hover:not(.is-empty):not(.is-weekend),
-.cal-day-cell:focus-visible:not(.is-empty):not(.is-weekend) {
+.cal-day-cell:hover:not(.is-empty):not(.is-weekend):not(.is-split),
+.cal-day-cell:focus-visible:not(.is-empty):not(.is-weekend):not(.is-split) {
   box-shadow: inset 0 0 0 2px var(--accent);
   outline: none;
 }
@@ -807,25 +805,75 @@ body.is-calendar-view #app-viewport.container {
   color: var(--cal-dark-muted);
 }
 
-/* Active school & PD squares */
+/* Active school & vibrant PD squares */
 .cal-day-cell.type-full {
   background: var(--cal-full-bg);
   color: var(--text-main);
 }
 
-/* Half day: normal (left) + dark grey (right) */
-.cal-day-cell.type-half {
-  background: linear-gradient(
-    to right,
-    var(--cal-full-bg) 50%,
-    var(--cal-dark-bg) 50%
-  );
+.cal-day-cell.type-pd {
+  background: var(--cal-pd-bg);
+  color: #ffffff;
+}
+
+/* Split Half-Day Squares (Left: normal school day, Right: No School or PD) */
+.cal-day-cell.is-split {
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  cursor: default;
+}
+
+.cal-half-side {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border: none;
+  padding: clamp(0.28rem, 0.7vh, 0.55rem) clamp(0.2rem, 0.45vw, 0.4rem);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: stretch;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.1s ease, filter 0.1s ease;
+}
+
+.cal-half-left {
+  background: var(--cal-full-bg);
   color: var(--text-main);
 }
 
-.cal-day-cell.type-pd {
+.cal-half-left:hover,
+.cal-half-left:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  outline: none;
+}
+
+.cal-half-right {
+  border-left: 1px solid rgba(15, 23, 42, 0.22);
+}
+
+.cal-half-right.pm-noschool {
+  background: var(--cal-dark-bg);
+  color: var(--cal-dark-muted);
+}
+
+.cal-half-right.pm-pd {
   background: var(--cal-pd-bg);
-  color: var(--text-main);
+  color: #ffffff;
+}
+
+.cal-half-right:hover,
+.cal-half-right:focus-visible {
+  box-shadow: inset 0 0 0 2px #ffffff;
+  filter: brightness(1.1);
+  outline: none;
+}
+
+.cal-half-right .cal-cell-top {
+  justify-content: flex-end;
 }
 
 .cal-cell-top {
@@ -879,22 +927,26 @@ body.is-calendar-view #app-viewport.container {
   text-overflow: ellipsis;
 }
 
-.cal-day-cell.type-full .cal-day-label {
+.cal-half-side .cal-day-label {
+  font-size: clamp(0.68rem, 1.15vh, 0.82rem);
+  padding: clamp(0.14rem, 0.35vh, 0.24rem) 0.22rem;
+}
+
+.cal-day-cell.type-full .cal-day-label,
+.cal-half-left .cal-day-label {
   color: var(--cal-full-text);
   border: 1px solid var(--cal-full-border);
 }
 
-.cal-day-cell.type-half .cal-day-label {
-  color: var(--cal-full-text);
-  border: 1px solid var(--cal-full-border);
-}
-
-.cal-day-cell.type-pd .cal-day-label {
+.cal-day-cell.type-pd .cal-day-label,
+.cal-half-right.pm-pd .cal-day-label {
+  background: #ffffff;
   color: var(--cal-pd-text);
   border: 1px solid var(--cal-pd-border);
 }
 
-.cal-day-cell.type-noschool .cal-day-label {
+.cal-day-cell.type-noschool .cal-day-label,
+.cal-half-right.pm-noschool .cal-day-label {
   background: transparent;
   color: var(--cal-dark-muted);
   border: 1px solid var(--cal-dark-border);
@@ -941,6 +993,14 @@ body.is-calendar-view #app-viewport.container {
     to right,
     var(--cal-full-bg) 50%,
     var(--cal-dark-bg) 50%
+  );
+}
+
+.cal-swatch-half-pd {
+  background: linear-gradient(
+    to right,
+    var(--cal-full-bg) 50%,
+    var(--cal-pd-bg) 50%
   );
 }
 
@@ -1005,6 +1065,12 @@ body.is-calendar-view #app-viewport.container {
 .cal-action-btn:hover {
   background: var(--bg);
   border-color: var(--accent);
+}
+
+.cal-action-btn.is-selected {
+  background: #eff6ff;
+  border-color: var(--accent);
+  color: #1e40af;
 }
 
 .cal-modal-footer {
