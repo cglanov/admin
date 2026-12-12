@@ -4,6 +4,7 @@ import { getCalendarSchedule, saveCalendarSchedule } from '../services/sheetsSer
 const HALF_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const STORAGE_KEY = 'school_master_calendar_state_v1';
 const STAFF_MEETING_PREFIX = 'Staff Meeting: ';
+const PD_EVENT_PREFIX = 'PD: ';
 
 // Next 25 Good Fridays (2027–2051), 2 days before Gregorian Easter Sunday
 const GOOD_FRIDAY_DATES = {
@@ -34,7 +35,7 @@ const GOOD_FRIDAY_DATES = {
   2051: '2051-03-31'
 };
 
-// August (month 7) through June (month 5 of next year); July added dynamically if Snow Days push into July
+// August (month 7) through June (month 5 of next year); July added dynamically if Snow/PD Days extend into July
 const BASE_SCHOOL_MONTHS = [
   { month: 7, yearOffset: 0, name: 'August' },
   { month: 8, yearOffset: 0, name: 'September' },
@@ -71,6 +72,21 @@ function formatDisplayDate(iso) {
     day: 'numeric',
     year: 'numeric'
   });
+}
+
+function formatSidebarDate(iso) {
+  const d = parseISO(iso);
+  return d.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric'
+  });
+}
+
+function formatMonthYearLabel(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, m - 1, 1);
+  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
 
 function escapeHTML(str) {
@@ -345,7 +361,11 @@ function computeSchedule(state) {
   const scheduleMap = {};
   const exportList = [];
   const eventsByDate = state.events || {};
+  const pdEventsByDate = state.pdEvents || {};
   const topicsByDate = state.staffMeetingTopics || {};
+  const schoolYearStartISO = `${state.startYear}-08-01`;
+  const schoolYearEndISO = `${state.startYear + 1}-07-31`;
+
   let fullDays = 0;
   let halfDays = 0;
   let halfPdDays = 0;
@@ -353,7 +373,7 @@ function computeSchedule(state) {
   let pdDays = 0;
   let snowDays = 0;
 
-  function buildDaySheetEvents(iso, isStaffMeeting) {
+  function buildDaySheetEvents(iso, isStaffMeeting, entry) {
     const list = [];
     const topic = isStaffMeeting ? String(topicsByDate[iso] || '').trim() : '';
     if (topic) {
@@ -362,17 +382,26 @@ function computeSchedule(state) {
     (eventsByDate[iso] || []).forEach((ev) => {
       list.push(serializeEventForSheet(ev));
     });
+    if (entry && entry.type === 'half' && entry.pmType === 'pd') {
+      (pdEventsByDate[iso] || []).forEach((ev) => {
+        list.push(`${PD_EVENT_PREFIX}${serializeEventForSheet(ev)}`);
+      });
+    }
     return list;
   }
 
   if (!state.firstDay) {
     Object.entries(state.overrides || {}).forEach(([iso, override]) => {
+      if (iso < schoolYearStartISO || iso > schoolYearEndISO) return;
       if (override === 'noschool') {
         scheduleMap[iso] = { type: 'noschool', label: 'No School' };
       } else if (override === 'snow') {
         scheduleMap[iso] = { type: 'snow', label: 'Snow Day' };
       } else if (override === 'pd') {
         scheduleMap[iso] = { type: 'pd', label: 'PD Day' };
+        if (isWeekday(parseISO(iso))) {
+          pdDays++;
+        }
       } else if (override === 'half' || override === 'half-pd' || override === 'half-conf') {
         const pmType =
           override === 'half-pd' ? 'pd' : override === 'half-conf' ? 'conf' : 'noschool';
@@ -384,12 +413,19 @@ function computeSchedule(state) {
       }
     });
 
-    Object.keys(eventsByDate)
+    const exportDateSet = new Set([
+      ...Object.keys(eventsByDate),
+      ...Object.keys(pdEventsByDate),
+      ...Object.keys(scheduleMap).filter((iso) => scheduleMap[iso].type === 'pd')
+    ]);
+
+    Array.from(exportDateSet)
       .sort()
       .forEach((iso) => {
-        const dayEvents = buildDaySheetEvents(iso, false);
-        if (dayEvents.length > 0) {
-          const entry = scheduleMap[iso];
+        if (iso < schoolYearStartISO || iso > schoolYearEndISO) return;
+        const entry = scheduleMap[iso];
+        const dayEvents = buildDaySheetEvents(iso, false, entry);
+        if ((entry && entry.type === 'pd') || dayEvents.length > 0) {
           exportList.push({
             date: iso,
             dayType: entry ? entry.label : 'No School',
@@ -411,11 +447,12 @@ function computeSchedule(state) {
       exportList,
       stats: {
         schoolDays: 0,
+        teacherWorkDays: pdDays,
         fullDays: 0,
         halfDays: 0,
         halfPdDays: 0,
         halfConfDays: 0,
-        pdDays: 0,
+        pdDays,
         snowDays: 0
       }
     };
@@ -424,11 +461,13 @@ function computeSchedule(state) {
   const start = parseISO(state.firstDay);
   const juneEnd = parseISO(getJuneEndISO(state.startYear));
   const end = state.lastDay ? parseISO(state.lastDay) : juneEnd;
+  const startISO = state.firstDay;
+  const endISO = toISO(end);
 
   let fullCounter = 1; // 1..6
   let halfIndex = 0;   // 0..5 -> A..F
 
-  // First pass: assign day types and rotating Day # / Day A–F
+  // First pass: assign day types and rotating Day # / Day A–F within [firstDay..end]
   const rawRows = [];
   for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
     if (!isWeekday(d)) continue;
@@ -473,6 +512,20 @@ function computeSchedule(state) {
     }
   }
 
+  // Include standalone PD Days preceding First Day or following Last Day
+  Object.entries(state.overrides || {}).forEach(([iso, override]) => {
+    if (override !== 'pd') return;
+    if (iso >= startISO && iso <= endISO) return;
+    if (iso < schoolYearStartISO || iso > schoolYearEndISO) return;
+    if (!isWeekday(parseISO(iso))) return;
+
+    scheduleMap[iso] = { type: 'pd', label: 'PD Day' };
+    pdDays++;
+    rawRows.push({ iso, dayType: 'PD Day', afternoon: '' });
+  });
+
+  rawRows.sort((a, b) => a.iso.localeCompare(b.iso));
+
   // Second pass: determine Staff Meeting days (first 4 full Tuesdays of each month) & build exportList
   const staffMeetingsByMonth = {};
   const exportedDates = new Set();
@@ -488,7 +541,7 @@ function computeSchedule(state) {
       );
     }
     const isStaffMeeting = staffMeetingsByMonth[ymKey].has(row.iso);
-    const dayEvents = buildDaySheetEvents(row.iso, isStaffMeeting);
+    const dayEvents = buildDaySheetEvents(row.iso, isStaffMeeting, scheduleMap[row.iso]);
 
     if (row.isNoSchool && dayEvents.length === 0) {
       return; // Exclude plain No School days from Master Schedule unless they have events
@@ -508,7 +561,8 @@ function computeSchedule(state) {
     .sort()
     .forEach((iso) => {
       if (exportedDates.has(iso)) return;
-      const dayEvents = buildDaySheetEvents(iso, false);
+      if (iso < schoolYearStartISO || iso > schoolYearEndISO) return;
+      const dayEvents = buildDaySheetEvents(iso, false, scheduleMap[iso]);
       if (dayEvents.length > 0) {
         exportList.push({
           date: iso,
@@ -521,11 +575,14 @@ function computeSchedule(state) {
 
   exportList.sort((a, b) => a.date.localeCompare(b.date));
 
+  const schoolDays = fullDays + halfDays;
+
   return {
     scheduleMap,
     exportList,
     stats: {
-      schoolDays: fullDays + halfDays,
+      schoolDays,
+      teacherWorkDays: schoolDays + pdDays,
       fullDays,
       halfDays,
       halfPdDays,
@@ -548,12 +605,18 @@ export async function render(container, { onBack } = {}) {
     lastDay: null,            // "YYYY-MM-DD"
     overrides: getDefaultOverrides(currentContext.startYear),
     events: {},               // { [iso]: Array<{ id, title, isAllDay, startTime, endTime }> }
+    pdEvents: {},             // { [iso]: Array<{ id, title, isAllDay, startTime, endTime }> } for Half-Day PM PD
     staffMeetingTopics: {}    // { [iso]: string }
   };
 
   function getActiveSchoolMonths() {
     const months = [...BASE_SCHOOL_MONTHS];
-    if (state.lastDay && state.lastDay >= `${state.startYear + 1}-07-01`) {
+    const julyStart = `${state.startYear + 1}-07-01`;
+    const julyEnd = `${state.startYear + 1}-07-31`;
+    const hasJulyPd = Object.entries(state.overrides || {}).some(
+      ([iso, val]) => val === 'pd' && iso >= julyStart && iso <= julyEnd
+    );
+    if ((state.lastDay && state.lastDay >= julyStart) || hasJulyPd) {
       months.push({ month: 6, yearOffset: 1, name: 'July' });
     }
     return months;
@@ -573,6 +636,8 @@ export async function render(container, { onBack } = {}) {
             parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {};
           const parsedEvents =
             parsed.events && typeof parsed.events === 'object' ? parsed.events : {};
+          const parsedPdEvents =
+            parsed.pdEvents && typeof parsed.pdEvents === 'object' ? parsed.pdEvents : {};
           const parsedTopics =
             parsed.staffMeetingTopics && typeof parsed.staffMeetingTopics === 'object'
               ? parsed.staffMeetingTopics
@@ -586,6 +651,7 @@ export async function render(container, { onBack } = {}) {
               ? parsedOverrides
               : { ...getDefaultOverrides(currentContext.startYear), ...parsedOverrides },
             events: parsedEvents,
+            pdEvents: parsedPdEvents,
             staffMeetingTopics: parsedTopics
           };
         }
@@ -614,28 +680,43 @@ export async function render(container, { onBack } = {}) {
           </button>
         </div>
         <div class="cal-topbar-group cal-topbar-right">
-          <span id="cal-school-day-count" class="cal-day-count-badge">Total School Days: 0</span>
+          <div class="cal-day-counts">
+            <span id="cal-school-day-count" class="cal-day-count-badge">School in Session: 0</span>
+            <span id="cal-teacher-day-count" class="cal-day-count-badge cal-teacher-count-badge">Teacher Work Days: 0</span>
+          </div>
           <button id="cal-btn-main-menu" class="btn-secondary" type="button">&larr; Main Menu</button>
         </div>
       </div>
 
-      <div class="cal-month-nav">
-        <button id="cal-btn-prev-month" class="btn-secondary cal-nav-btn" type="button">&larr; Previous Month</button>
-        <h3 id="cal-month-title"></h3>
-        <button id="cal-btn-next-month" class="btn-secondary cal-nav-btn" type="button">Next Month &rarr;</button>
-      </div>
+      <div class="cal-workspace">
+        <aside class="cal-events-sidebar" aria-label="Scheduled Events">
+          <div class="cal-sidebar-header">
+            <h4>Scheduled Events</h4>
+            <span id="cal-sidebar-count" class="cal-sidebar-count">0</span>
+          </div>
+          <div id="cal-events-sidebar-list" class="cal-sidebar-list"></div>
+        </aside>
 
-      <div class="cal-grid-wrap">
-        <div class="cal-weekday-headers">
-          <div>Sunday</div>
-          <div>Monday</div>
-          <div>Tuesday</div>
-          <div>Wednesday</div>
-          <div>Thursday</div>
-          <div>Friday</div>
-          <div>Saturday</div>
+        <div class="cal-main-pane">
+          <div class="cal-month-nav">
+            <button id="cal-btn-prev-month" class="btn-secondary cal-nav-btn" type="button">&larr; Previous Month</button>
+            <h3 id="cal-month-title"></h3>
+            <button id="cal-btn-next-month" class="btn-secondary cal-nav-btn" type="button">Next Month &rarr;</button>
+          </div>
+
+          <div class="cal-grid-wrap">
+            <div class="cal-weekday-headers">
+              <div>Sunday</div>
+              <div>Monday</div>
+              <div>Tuesday</div>
+              <div>Wednesday</div>
+              <div>Thursday</div>
+              <div>Friday</div>
+              <div>Saturday</div>
+            </div>
+            <div id="cal-calendar-grid" class="cal-calendar-grid"></div>
+          </div>
         </div>
-        <div id="cal-calendar-grid" class="cal-calendar-grid"></div>
       </div>
 
       <div class="cal-legend">
@@ -648,7 +729,7 @@ export async function render(container, { onBack } = {}) {
         <span><i class="cal-swatch cal-swatch-noschool"></i> No School / Weekend / Unscheduled</span>
       </div>
 
-      <!-- POPUP 1: Day Type & Schedule Settings Modal (triggered by clicking bottom 'Day #' badge) -->
+      <!-- POPUP 1: Day Type & Schedule Settings Modal (triggered by clicking bottom 'Day #' / PM badge) -->
       <dialog id="cal-day-type-modal" class="modal cal-modal">
         <div class="modal-content cal-modal-content">
           <div class="edit-modal-header">
@@ -671,7 +752,7 @@ export async function render(container, { onBack } = {}) {
         </div>
       </dialog>
 
-      <!-- POPUP 2: Events & Staff Meeting Modal (triggered by clicking main body of calendar square) -->
+      <!-- POPUP 2: Events & Staff Meeting Modal (triggered by clicking main body of calendar square or right-side of Half-Day PD) -->
       <dialog id="cal-events-modal" class="modal cal-modal">
         <div class="modal-content cal-modal-content">
           <div class="edit-modal-header">
@@ -703,7 +784,7 @@ export async function render(container, { onBack } = {}) {
           <!-- Existing Discrete Events List -->
           <div class="cal-modal-events-section">
             <div class="cal-events-header">
-              <h4>Events on This Day</h4>
+              <h4 id="cal-events-list-heading">Events on This Day</h4>
             </div>
             <div id="cal-modal-events-list" class="cal-modal-events-list"></div>
 
@@ -777,7 +858,10 @@ export async function render(container, { onBack } = {}) {
   const root = container.querySelector('.cal-module');
   const yearSelect = root.querySelector('#cal-school-year-select');
   const schoolDayCountEl = root.querySelector('#cal-school-day-count');
+  const teacherDayCountEl = root.querySelector('#cal-teacher-day-count');
   const mainMenuBtn = root.querySelector('#cal-btn-main-menu');
+  const sidebarCountEl = root.querySelector('#cal-sidebar-count');
+  const sidebarListEl = root.querySelector('#cal-events-sidebar-list');
   const monthTitle = root.querySelector('#cal-month-title');
   const prevMonthBtn = root.querySelector('#cal-btn-prev-month');
   const nextMonthBtn = root.querySelector('#cal-btn-next-month');
@@ -803,6 +887,7 @@ export async function render(container, { onBack } = {}) {
   const staffMeetingTopicInput = root.querySelector('#cal-staff-meeting-topic-input');
   const saveTopicBtn = root.querySelector('#cal-btn-save-topic');
   const clearTopicBtn = root.querySelector('#cal-btn-clear-topic');
+  const eventsListHeading = root.querySelector('#cal-events-list-heading');
   const eventsListContainer = root.querySelector('#cal-modal-events-list');
   const eventForm = root.querySelector('#cal-event-form');
   const eventTitleInput = root.querySelector('#cal-event-title-input');
@@ -826,6 +911,7 @@ export async function render(container, { onBack } = {}) {
   let activeTypeModalIso = null;
   let activeTypeModalFocusPm = false;
   let activeEventsModalIso = null;
+  let activeEventsModalScope = 'general'; // 'general' | 'pm-pd'
 
   function setSyncButtonFeedback(label, durationMs = 2000) {
     if (!root.isConnected) return;
@@ -861,11 +947,13 @@ export async function render(container, { onBack } = {}) {
     if (matchingRows.length === 0) return false;
 
     const eventsMap = {};
+    const pdEventsMap = {};
     const topicsMap = {};
 
     matchingRows.forEach((r) => {
       if (Array.isArray(r.events) && r.events.length > 0) {
         const parsedEvents = [];
+        const parsedPdEvents = [];
         r.events.forEach((rawEv) => {
           const str = String(rawEv || '').trim();
           if (str.startsWith(STAFF_MEETING_PREFIX)) {
@@ -873,6 +961,9 @@ export async function render(container, { onBack } = {}) {
             if (topicPart) {
               topicsMap[r.date] = topicPart;
             }
+          } else if (str.startsWith(PD_EVENT_PREFIX)) {
+            const parsedPd = parseEventFromSheet(str.slice(PD_EVENT_PREFIX.length));
+            if (parsedPd) parsedPdEvents.push(parsedPd);
           } else {
             const parsed = parseEventFromSheet(str);
             if (parsed) parsedEvents.push(parsed);
@@ -881,26 +972,49 @@ export async function render(container, { onBack } = {}) {
         if (parsedEvents.length > 0) {
           eventsMap[r.date] = parsedEvents;
         }
+        if (parsedPdEvents.length > 0) {
+          pdEventsMap[r.date] = parsedPdEvents;
+        }
       }
     });
 
     state.events = eventsMap;
+    state.pdEvents = pdEventsMap;
     state.staffMeetingTopics = topicsMap;
 
-    const instructionalRows = matchingRows.filter(
-      (r) => r.dayType && r.dayType !== 'No School'
+    // Identify instructional school-in-session days so outer PD days do not shift First/Last Day
+    const schoolSessionRows = matchingRows.filter(
+      (r) =>
+        r.dayType &&
+        (/^Day [1-6]$/i.test(r.dayType) || /^Day [A-F]\b/i.test(r.dayType))
     );
 
-    if (instructionalRows.length === 0) {
-      return Object.keys(eventsMap).length > 0 || Object.keys(topicsMap).length > 0;
+    if (schoolSessionRows.length === 0) {
+      const overrides = getDefaultOverrides(state.startYear);
+      let hasPdRows = false;
+      matchingRows.forEach((r) => {
+        if (r.dayType === 'PD Day') {
+          overrides[r.date] = 'pd';
+          hasPdRows = true;
+        }
+      });
+      state.firstDay = null;
+      state.lastDay = null;
+      state.overrides = overrides;
+      return (
+        hasPdRows ||
+        Object.keys(eventsMap).length > 0 ||
+        Object.keys(pdEventsMap).length > 0 ||
+        Object.keys(topicsMap).length > 0
+      );
     }
 
-    const sorted = [...instructionalRows].sort((a, b) => a.date.localeCompare(b.date));
-    const firstDate = sorted[0].date;
-    const lastDate = sorted[sorted.length - 1].date;
+    const sortedSession = [...schoolSessionRows].sort((a, b) => a.date.localeCompare(b.date));
+    const firstDate = sortedSession[0].date;
+    const lastDate = sortedSession[sortedSession.length - 1].date;
 
     const rowLookup = {};
-    sorted.forEach((r) => {
+    matchingRows.forEach((r) => {
       rowLookup[r.date] = r;
     });
 
@@ -937,6 +1051,13 @@ export async function render(container, { onBack } = {}) {
         overrides[iso] = 'half-pd';
       }
     }
+
+    // Restore standalone PD Days preceding First Day or following Last Day
+    matchingRows.forEach((r) => {
+      if (r.dayType === 'PD Day' && (r.date < firstDate || r.date > lastDate)) {
+        overrides[r.date] = 'pd';
+      }
+    });
 
     state.firstDay = firstDate;
 
@@ -981,7 +1102,7 @@ export async function render(container, { onBack } = {}) {
         const applied = reconstructStateFromRows(data.rows);
         if (applied) {
           saveLocalState();
-          renderCalendar();
+          renderCalendar({ scrollSidebar: true, smoothScroll: false });
         }
       }
     } catch (err) {
@@ -989,32 +1110,20 @@ export async function render(container, { onBack } = {}) {
     }
   }
 
-  function renderCellEventsHTML(iso, isStaffMeeting) {
-    const dayEvents = state.events[iso] || [];
-    const topic = isStaffMeeting ? String(state.staffMeetingTopics[iso] || '').trim() : '';
+  function renderCellEventsHTML(iso, scope = 'general') {
+    const dayEvents = scope === 'pm-pd' ? state.pdEvents[iso] || [] : state.events[iso] || [];
+    if (dayEvents.length === 0) return '';
 
-    if (!topic && dayEvents.length === 0) return '';
-
-    const parts = [];
-    if (topic) {
-      const safeTopic = escapeHTML(topic);
-      parts.push(
-        `<div class="cal-cell-event-item is-staff-topic" title="Staff Meeting: ${safeTopic}"><span class="cal-ev-time">Topic:</span> ${safeTopic}</div>`
-      );
-    }
-
-    dayEvents.forEach((ev) => {
+    const parts = dayEvents.map((ev) => {
       const timeStr = formatEventTimeDisplay(ev);
       const safeTitle = escapeHTML(ev.title);
-      parts.push(
-        `<div class="cal-cell-event-item" title="${safeTitle} (${timeStr})"><span class="cal-ev-time">${timeStr}:</span> ${safeTitle}</div>`
-      );
+      return `<div class="cal-cell-event-item" title="${safeTitle} (${timeStr})"><span class="cal-ev-time">${timeStr}:</span> ${safeTitle}</div>`;
     });
 
     return `<div class="cal-cell-events">${parts.join('')}</div>`;
   }
 
-  // Dynamically scale event & topic text size so everything fits inside its calendar square
+  // Dynamically scale event text size so everything fits inside its calendar square
   function fitAllCellEvents() {
     const containers = grid.querySelectorAll('.cal-cell-events');
     containers.forEach((el) => {
@@ -1033,7 +1142,238 @@ export async function render(container, { onBack } = {}) {
     });
   }
 
-  function renderCalendar() {
+  // --- Left-Side Scheduled Events Sidebar ---
+  function buildSidebarItems(scheduleMap, holidayLabels, activeMonths) {
+    const schoolYearStartISO = `${state.startYear}-08-01`;
+    const schoolYearEndISO = `${state.startYear + 1}-07-31`;
+    const allStaffMeetingDates = new Set();
+
+    activeMonths.forEach((m) => {
+      const year = state.startYear + m.yearOffset;
+      const dates = getMonthStaffMeetingDates(year, m.month, scheduleMap);
+      dates.forEach((iso) => allStaffMeetingDates.add(iso));
+    });
+
+    const dateSet = new Set([
+      ...Object.keys(scheduleMap),
+      ...Object.keys(state.events || {}),
+      ...Object.keys(state.pdEvents || {}),
+      ...allStaffMeetingDates
+    ]);
+
+    const sortedDates = Array.from(dateSet)
+      .filter((iso) => iso >= schoolYearStartISO && iso <= schoolYearEndISO)
+      .sort();
+
+    const items = [];
+
+    sortedDates.forEach((iso) => {
+      const entry = scheduleMap[iso];
+      const isStaffMeeting = allStaffMeetingDates.has(iso);
+      const generalEvents = state.events[iso] || [];
+      const pmPdEvents =
+        entry && entry.type === 'half' && entry.pmType === 'pd'
+          ? state.pdEvents[iso] || []
+          : [];
+      const ym = iso.slice(0, 7);
+
+      if (entry && entry.type === 'noschool') {
+        const holidayName = holidayLabels[iso];
+        if (holidayName) {
+          const isBreak = /break/i.test(holidayName);
+          items.push({
+            iso,
+            ym,
+            kind: isBreak ? 'break' : 'holiday',
+            tag: isBreak ? 'Break' : 'Holiday',
+            title: holidayName,
+            clickTarget: 'type'
+          });
+        } else {
+          items.push({
+            iso,
+            ym,
+            kind: 'break',
+            tag: 'Break',
+            title: 'No School / Break',
+            clickTarget: 'type'
+          });
+        }
+      } else if (entry && entry.type === 'snow') {
+        items.push({
+          iso,
+          ym,
+          kind: 'snow',
+          tag: 'Snow Day',
+          title: 'Snow Day',
+          clickTarget: 'type'
+        });
+      } else if (entry && entry.type === 'pd') {
+        items.push({
+          iso,
+          ym,
+          kind: 'pd',
+          tag: 'PD Day',
+          title: 'Professional Development Day',
+          clickTarget: 'events'
+        });
+      } else if (entry && entry.type === 'half') {
+        const pmLabel =
+          entry.pmType === 'pd'
+            ? 'PM: PD'
+            : entry.pmType === 'conf'
+              ? 'PM: Conferences'
+              : 'PM: No School';
+        items.push({
+          iso,
+          ym,
+          kind: 'half',
+          tag: 'Half Day',
+          title: `${entry.label} (${pmLabel})`,
+          clickTarget: entry.pmType === 'pd' ? 'pm-pd' : 'type'
+        });
+      }
+
+      if (isStaffMeeting) {
+        const topic = String(state.staffMeetingTopics[iso] || '').trim();
+        items.push({
+          iso,
+          ym,
+          kind: 'staff-meeting',
+          tag: 'Staff Meeting',
+          title: topic ? `${STAFF_MEETING_PREFIX}${topic}` : 'Staff Meeting',
+          clickTarget: 'events'
+        });
+      }
+
+      generalEvents.forEach((ev) => {
+        items.push({
+          iso,
+          ym,
+          kind: 'event',
+          tag: formatEventTimeDisplay(ev),
+          title: ev.title,
+          clickTarget: 'events'
+        });
+      });
+
+      pmPdEvents.forEach((ev) => {
+        items.push({
+          iso,
+          ym,
+          kind: 'pd-event',
+          tag: `PM PD • ${formatEventTimeDisplay(ev)}`,
+          title: ev.title,
+          clickTarget: 'pm-pd'
+        });
+      });
+    });
+
+    return items;
+  }
+
+  function scrollSidebarToMonth(year, month, { smooth = true } = {}) {
+    const targetYM = `${year}-${pad(month + 1)}`;
+    const firstItemInMonth = sidebarListEl.querySelector(
+      `.cal-sidebar-item[data-ym="${targetYM}"]`
+    );
+
+    let targetEl = firstItemInMonth;
+    if (
+      firstItemInMonth &&
+      firstItemInMonth.previousElementSibling &&
+      firstItemInMonth.previousElementSibling.classList.contains('cal-sidebar-month-header') &&
+      firstItemInMonth.previousElementSibling.dataset.ym === targetYM
+    ) {
+      targetEl = firstItemInMonth.previousElementSibling;
+    }
+
+    if (!targetEl) {
+      const allItems = Array.from(sidebarListEl.querySelectorAll('.cal-sidebar-item'));
+      targetEl =
+        allItems.find((el) => el.dataset.ym >= targetYM) ||
+        allItems[allItems.length - 1] ||
+        null;
+    }
+
+    if (!targetEl) return;
+
+    const containerRect = sidebarListEl.getBoundingClientRect();
+    const targetRect = targetEl.getBoundingClientRect();
+    const nextScrollTop = sidebarListEl.scrollTop + (targetRect.top - containerRect.top) - 4;
+
+    sidebarListEl.scrollTo({
+      top: Math.max(0, nextScrollTop),
+      behavior: smooth ? 'smooth' : 'auto'
+    });
+  }
+
+  function renderEventsSidebar(scheduleMap, holidayLabels, activeMonths, activeYear, activeMonth) {
+    const items = buildSidebarItems(scheduleMap, holidayLabels, activeMonths);
+    const activeYM = `${activeYear}-${pad(activeMonth + 1)}`;
+    const prevScrollTop = sidebarListEl.scrollTop;
+
+    sidebarCountEl.textContent = String(items.length);
+    sidebarListEl.innerHTML = '';
+
+    if (items.length === 0) {
+      sidebarListEl.innerHTML =
+        '<p class="cal-sidebar-empty">No scheduled events for this school year.</p>';
+      return;
+    }
+
+    let currentGroupYM = null;
+
+    items.forEach((item) => {
+      if (item.ym !== currentGroupYM) {
+        currentGroupYM = item.ym;
+        const header = document.createElement('div');
+        header.className = `cal-sidebar-month-header${item.ym === activeYM ? ' is-active-month' : ''}`;
+        header.dataset.ym = item.ym;
+        header.textContent = formatMonthYearLabel(item.ym);
+        sidebarListEl.appendChild(header);
+      }
+
+      const rowBtn = document.createElement('button');
+      rowBtn.type = 'button';
+      rowBtn.className = `cal-sidebar-item is-kind-${item.kind}${item.ym === activeYM ? ' is-active-month' : ''}`;
+      rowBtn.dataset.ym = item.ym;
+      rowBtn.dataset.iso = item.iso;
+      rowBtn.innerHTML = `
+        <div class="cal-sidebar-item-meta">
+          <span class="cal-sidebar-date">${escapeHTML(formatSidebarDate(item.iso))}</span>
+          <span class="cal-sidebar-tag is-kind-${item.kind}">${escapeHTML(item.tag)}</span>
+        </div>
+        <div class="cal-sidebar-item-title">${escapeHTML(item.title)}</div>
+      `;
+
+      rowBtn.addEventListener('click', () => {
+        const d = parseISO(item.iso);
+        const targetMonthIdx = activeMonths.findIndex(
+          (m) => state.startYear + m.yearOffset === d.getFullYear() && m.month === d.getMonth()
+        );
+        if (targetMonthIdx !== -1 && targetMonthIdx !== state.currentMonthIdx) {
+          state.currentMonthIdx = targetMonthIdx;
+          saveLocalState();
+          renderCalendar({ scrollSidebar: false });
+        }
+
+        if (item.clickTarget === 'pm-pd') {
+          openEventsModal(item.iso, { scope: 'pm-pd' });
+        } else if (item.clickTarget === 'events') {
+          openEventsModal(item.iso, { scope: 'general' });
+        } else {
+          openDayTypeModal(item.iso, { focusPm: false });
+        }
+      });
+
+      sidebarListEl.appendChild(rowBtn);
+    });
+
+    sidebarListEl.scrollTop = prevScrollTop;
+  }
+
+  function renderCalendar({ scrollSidebar = false, smoothScroll = true } = {}) {
     const { scheduleMap, stats } = computeSchedule(state);
     const holidayLabels = getHolidayLabels(state.startYear);
     const activeMonths = getActiveSchoolMonths();
@@ -1046,17 +1386,22 @@ export async function render(container, { onBack } = {}) {
     const month = monthInfo.month;
     const staffMeetingDates = getMonthStaffMeetingDates(year, month, scheduleMap);
 
-    schoolDayCountEl.textContent = `Total School Days: ${stats.schoolDays}`;
+    schoolDayCountEl.textContent = `School in Session: ${stats.schoolDays}`;
+    teacherDayCountEl.textContent = `Teacher Work Days: ${stats.teacherWorkDays}`;
+
     const halfNotes = [];
     if (stats.halfPdDays > 0) halfNotes.push(`${stats.halfPdDays} PM PD`);
     if (stats.halfConfDays > 0) halfNotes.push(`${stats.halfConfDays} Conferences`);
     const halfNoteStr = halfNotes.length > 0 ? ` (${halfNotes.join(', ')})` : '';
     const snowNoteStr = stats.snowDays > 0 ? ` | Snow Days: ${stats.snowDays}` : '';
-    schoolDayCountEl.title = `Full Days: ${stats.fullDays} | Half Days: ${stats.halfDays}${halfNoteStr} | PD Days: ${stats.pdDays}${snowNoteStr}`;
+    schoolDayCountEl.title = `Full Days: ${stats.fullDays} | Half Days: ${stats.halfDays}${halfNoteStr}${snowNoteStr}`;
+    teacherDayCountEl.title = `School Days: ${stats.schoolDays} + Full PD Days: ${stats.pdDays} = ${stats.teacherWorkDays} Teacher Work Days`;
 
     monthTitle.textContent = `${monthInfo.name} ${year}`;
     prevMonthBtn.disabled = state.currentMonthIdx === 0;
     nextMonthBtn.disabled = state.currentMonthIdx === activeMonths.length - 1;
+
+    renderEventsSidebar(scheduleMap, holidayLabels, activeMonths, year, month);
 
     grid.innerHTML = '';
 
@@ -1091,13 +1436,21 @@ export async function render(container, { onBack } = {}) {
       const isFirst = state.firstDay === iso;
       const isLast = state.lastDay === iso;
       const isStaffMeeting = staffMeetingDates.has(iso);
-      const eventsHTML = renderCellEventsHTML(iso, isStaffMeeting);
+      const staffTopic = isStaffMeeting
+        ? String(state.staffMeetingTopics[iso] || '').trim()
+        : '';
+      const eventsHTML = renderCellEventsHTML(iso, 'general');
 
       let badgesHTML = '';
       if (isFirst) badgesHTML += '<span class="cal-badge cal-badge-first">First Day</span>';
       if (isLast) badgesHTML += '<span class="cal-badge cal-badge-last">Last Day</span>';
       if (isStaffMeeting) {
-        badgesHTML += '<span class="cal-badge cal-badge-staff-meeting">Staff Meeting</span>';
+        if (staffTopic) {
+          const safeTopic = escapeHTML(staffTopic);
+          badgesHTML += `<span class="cal-badge cal-badge-staff-meeting has-topic" title="${STAFF_MEETING_PREFIX}${safeTopic}">${STAFF_MEETING_PREFIX}${safeTopic}</span>`;
+        } else {
+          badgesHTML += '<span class="cal-badge cal-badge-staff-meeting">Staff Meeting</span>';
+        }
       }
 
       // Split interactive cell for Half Days
@@ -1106,11 +1459,12 @@ export async function render(container, { onBack } = {}) {
           entry.pmType === 'pd' ? 'pd' : entry.pmType === 'conf' ? 'conf' : 'noschool';
         const pmLabel =
           pmType === 'pd' ? 'PD' : pmType === 'conf' ? 'Conferences' : 'No School';
+        const pmPdEventsHTML = pmType === 'pd' ? renderCellEventsHTML(iso, 'pm-pd') : '';
 
         const splitCell = document.createElement('div');
         splitCell.className = `cal-day-cell is-split type-half${pmType !== 'noschool' ? ` type-half-${pmType}` : ''}`;
 
-        // Left side: main body opens Events modal; bottom 'Day #' badge opens Day Type modal
+        // Left side: main body opens general Events modal; bottom 'Day #' badge opens Day Type modal
         const leftSide = document.createElement('div');
         leftSide.className = 'cal-half-side cal-half-left';
         leftSide.title = 'Click square to add/view events';
@@ -1121,26 +1475,39 @@ export async function render(container, { onBack } = {}) {
           ${eventsHTML}
           <button type="button" class="cal-day-label cal-day-type-trigger" title="Click to change day type">${entry.label}</button>
         `;
-        leftSide.addEventListener('click', () => openEventsModal(iso));
+        leftSide.addEventListener('click', () => openEventsModal(iso, { scope: 'general' }));
         leftSide.querySelector('.cal-day-type-trigger').addEventListener('click', (e) => {
           e.stopPropagation();
           openDayTypeModal(iso, { focusPm: false });
         });
 
-        // Right side: opens Day Type modal focused on Half Day PM settings
-        const rightBtn = document.createElement('button');
-        rightBtn.type = 'button';
-        rightBtn.className = `cal-half-side cal-half-right pm-${pmType}`;
-        rightBtn.title = 'Click right side to set Half Day PM';
-        rightBtn.innerHTML = `
+        // Right side: when PM is PD, clicking main body opens PM PD Events modal; bottom badge opens PM settings
+        const rightSide = document.createElement('div');
+        rightSide.className = `cal-half-side cal-half-right pm-${pmType}`;
+        rightSide.title =
+          pmType === 'pd'
+            ? 'Click right side to add/view afternoon PD events'
+            : 'Click right side to set Half Day PM';
+        rightSide.innerHTML = `
           <div class="cal-cell-top">
             <div class="cal-badges">${badgesHTML}</div>
           </div>
-          <div class="cal-day-label cal-half-pm-label">${pmLabel}</div>
+          ${pmPdEventsHTML}
+          <button type="button" class="cal-day-label cal-half-pm-label cal-day-type-trigger" title="Click to change Half Day PM setting">${pmLabel}</button>
         `;
-        rightBtn.addEventListener('click', () => openDayTypeModal(iso, { focusPm: true }));
+        rightSide.addEventListener('click', () => {
+          if (pmType === 'pd') {
+            openEventsModal(iso, { scope: 'pm-pd' });
+          } else {
+            openDayTypeModal(iso, { focusPm: true });
+          }
+        });
+        rightSide.querySelector('.cal-day-type-trigger').addEventListener('click', (e) => {
+          e.stopPropagation();
+          openDayTypeModal(iso, { focusPm: true });
+        });
 
-        splitCell.append(leftSide, rightBtn);
+        splitCell.append(leftSide, rightSide);
         grid.appendChild(splitCell);
         renderedCells++;
         continue;
@@ -1178,7 +1545,7 @@ export async function render(container, { onBack } = {}) {
         }
       `;
 
-      cell.addEventListener('click', () => openEventsModal(iso));
+      cell.addEventListener('click', () => openEventsModal(iso, { scope: 'general' }));
       cell.querySelector('.cal-day-type-trigger').addEventListener('click', (e) => {
         e.stopPropagation();
         openDayTypeModal(iso, { focusPm: false });
@@ -1199,17 +1566,22 @@ export async function render(container, { onBack } = {}) {
     }
 
     grid.style.setProperty('--cal-rows', String(renderedCells / 7));
-    requestAnimationFrame(fitAllCellEvents);
+    requestAnimationFrame(() => {
+      fitAllCellEvents();
+      if (scrollSidebar) {
+        scrollSidebarToMonth(year, month, { smooth: smoothScroll });
+      }
+    });
   }
 
   function commitChange({ refreshTypeModal = false, refreshEventsModal = false } = {}) {
     saveLocalState();
-    renderCalendar();
+    renderCalendar({ scrollSidebar: false });
     if (refreshTypeModal && activeTypeModalIso && dayTypeModal.open) {
       renderDayTypeModalContent(activeTypeModalIso, activeTypeModalFocusPm);
     }
     if (refreshEventsModal && activeEventsModalIso && eventsModal.open) {
-      renderEventsModalContent(activeEventsModalIso);
+      renderEventsModalContent(activeEventsModalIso, activeEventsModalScope);
     }
     const { exportList } = computeSchedule(state);
     syncToGoogleSheet(exportList);
@@ -1262,8 +1634,38 @@ export async function render(container, { onBack } = {}) {
   // =========================================================
   function applyDayTypeSelection(iso, targetType) {
     const wasFirstDayUnset = !state.firstDay;
+    const effectiveEndISO = state.lastDay || getJuneEndISO(state.startYear);
+    const isOutsideSession =
+      wasFirstDayUnset || iso < state.firstDay || iso > effectiveEndISO;
     const prevOverride = state.overrides[iso] || 'full';
-    const wasSnow = !wasFirstDayUnset && prevOverride === 'snow';
+    const wasSnow = !isOutsideSession && prevOverride === 'snow';
+
+    // PD days can precede First Day or follow Last Day without setting or shifting either boundary
+    if (targetType === 'pd') {
+      state.overrides[iso] = 'pd';
+      activeTypeModalFocusPm = false;
+      if (wasSnow) {
+        shiftLastDayForSnow(-1);
+      }
+      commitChange({ refreshTypeModal: true });
+      return;
+    }
+
+    // Clearing a pre-First-Day or post-Last-Day PD Day back to No School leaves boundaries intact
+    if (targetType === 'noschool' && isOutsideSession) {
+      if (wasFirstDayUnset) {
+        if (state.overrides[iso] === 'pd') {
+          delete state.overrides[iso];
+        } else {
+          state.overrides[iso] = 'noschool';
+        }
+      } else {
+        delete state.overrides[iso];
+      }
+      activeTypeModalFocusPm = false;
+      commitChange({ refreshTypeModal: true });
+      return;
+    }
 
     if (wasFirstDayUnset) {
       state.firstDay = iso;
@@ -1284,9 +1686,6 @@ export async function render(container, { onBack } = {}) {
         state.overrides[iso] = getDefaultHalfDayOverride(iso);
       }
       activeTypeModalFocusPm = true;
-    } else if (targetType === 'pd') {
-      state.overrides[iso] = 'pd';
-      activeTypeModalFocusPm = false;
     } else if (targetType === 'noschool') {
       state.overrides[iso] = 'noschool';
       activeTypeModalFocusPm = false;
@@ -1321,7 +1720,9 @@ export async function render(container, { onBack } = {}) {
     const currentType = current ? current.type : null;
 
     if (!state.firstDay) {
-      typeModalSub.textContent = 'Select a day type to begin the school year on this date:';
+      typeModalSub.textContent = current
+        ? `Currently: ${current.label}. Select Full/Half Day to begin the school year, or PD Day to schedule pre-year PD.`
+        : 'Select a day type to begin the school year on this date (PD Days do not set the First Day):';
     } else if (current) {
       const pmLabel =
         current.pmType === 'pd'
@@ -1334,7 +1735,15 @@ export async function render(container, { onBack } = {}) {
         current.type === 'noschool' && holidayLabels[iso]
           ? ` (${holidayLabels[iso]})`
           : '';
-      typeModalSub.textContent = `Currently: ${current.label}${pmSuffix}${holidaySuffix}`;
+      const boundarySuffix =
+        current.type === 'pd' && iso < state.firstDay
+          ? ' (Before First Day)'
+          : current.type === 'pd' && iso > (state.lastDay || getJuneEndISO(state.startYear))
+            ? ' (After Last Day)'
+            : '';
+      typeModalSub.textContent = `Currently: ${current.label}${pmSuffix}${holidaySuffix}${boundarySuffix}`;
+    } else if (iso < state.firstDay) {
+      typeModalSub.textContent = 'Currently before the First Day of School.';
     } else {
       typeModalSub.textContent = 'Currently after the Last Day of School.';
     }
@@ -1403,13 +1812,16 @@ export async function render(container, { onBack } = {}) {
     }
 
     // First Day / Last Day boundary controls
-    if (state.firstDay && iso >= state.firstDay) {
+    if (state.firstDay) {
       if (state.firstDay !== iso) {
         const setFirstBtn = document.createElement('button');
         setFirstBtn.type = 'button';
         setFirstBtn.className = 'cal-boundary-btn';
         setFirstBtn.textContent = 'Set as First Day';
         setFirstBtn.addEventListener('click', () => {
+          if (iso < state.firstDay) {
+            restoreDefaultsForRange(iso, state.firstDay);
+          }
           state.firstDay = iso;
           if (
             state.overrides[iso] === 'noschool' ||
@@ -1418,8 +1830,11 @@ export async function render(container, { onBack } = {}) {
           ) {
             delete state.overrides[iso];
           }
+          // Preserve standalone PD days preceding the new First Day
           Object.keys(state.overrides).forEach((k) => {
-            if (k < iso) delete state.overrides[k];
+            if (k < iso && state.overrides[k] !== 'pd') {
+              delete state.overrides[k];
+            }
           });
           if (state.lastDay && state.lastDay < iso) state.lastDay = null;
           commitChange({ refreshTypeModal: true });
@@ -1427,23 +1842,25 @@ export async function render(container, { onBack } = {}) {
         typeModalBoundaries.appendChild(setFirstBtn);
       }
 
-      const lastBtn = document.createElement('button');
-      lastBtn.type = 'button';
-      lastBtn.className = 'cal-boundary-btn';
-      if (state.lastDay === iso) {
-        lastBtn.textContent = 'Clear Last Day';
-        lastBtn.addEventListener('click', () => {
-          state.lastDay = null;
-          commitChange({ refreshTypeModal: true });
-        });
-      } else {
-        lastBtn.textContent = 'Set as Last Day';
-        lastBtn.addEventListener('click', () => {
-          state.lastDay = iso;
-          commitChange({ refreshTypeModal: true });
-        });
+      if (iso >= state.firstDay) {
+        const lastBtn = document.createElement('button');
+        lastBtn.type = 'button';
+        lastBtn.className = 'cal-boundary-btn';
+        if (state.lastDay === iso) {
+          lastBtn.textContent = 'Clear Last Day';
+          lastBtn.addEventListener('click', () => {
+            state.lastDay = null;
+            commitChange({ refreshTypeModal: true });
+          });
+        } else {
+          lastBtn.textContent = 'Set as Last Day';
+          lastBtn.addEventListener('click', () => {
+            state.lastDay = iso;
+            commitChange({ refreshTypeModal: true });
+          });
+        }
+        typeModalBoundaries.appendChild(lastBtn);
       }
-      typeModalBoundaries.appendChild(lastBtn);
     }
   }
 
@@ -1455,9 +1872,10 @@ export async function render(container, { onBack } = {}) {
   }
 
   // =========================================================
-  // POPUP 2: Events & Staff Meeting Topic Modal (Main Square Click)
+  // POPUP 2: Events & Staff Meeting Topic Modal (Main Square / Right-Side Half-Day PD Click)
   // =========================================================
-  function renderEventsModalContent(iso) {
+  function renderEventsModalContent(iso, scope = activeEventsModalScope) {
+    const isPmPd = scope === 'pm-pd';
     eventsModalTitle.textContent = formatDisplayDate(iso);
 
     const { scheduleMap } = computeSchedule(state);
@@ -1467,12 +1885,20 @@ export async function render(container, { onBack } = {}) {
       parsedDate.getMonth(),
       scheduleMap
     );
-    const isStaffMeeting = staffMeetingDates.has(iso);
+    const isStaffMeeting = !isPmPd && staffMeetingDates.has(iso);
     const current = scheduleMap[iso];
 
-    eventsModalSub.textContent = current
-      ? `${current.label}${isStaffMeeting ? ' • Staff Meeting Day' : ''}`
-      : 'Unscheduled Date';
+    if (isPmPd) {
+      eventsModalSub.textContent = `${current ? current.label : 'Half Day'} • Afternoon PD Events`;
+      eventsListHeading.textContent = 'Afternoon PD Events';
+      eventTitleInput.placeholder = 'PD event info (e.g., Curriculum Workshop, Dept. Meeting)';
+    } else {
+      eventsModalSub.textContent = current
+        ? `${current.label}${isStaffMeeting ? ' • Staff Meeting Day' : ''}`
+        : 'Unscheduled Date';
+      eventsListHeading.textContent = 'Events on This Day';
+      eventTitleInput.placeholder = 'Event info (e.g., Assembly, Field Trip)';
+    }
 
     // Special input slot when this date is a Staff Meeting day
     if (isStaffMeeting) {
@@ -1486,12 +1912,14 @@ export async function render(container, { onBack } = {}) {
     }
 
     // Render existing discrete events with delete buttons
-    const dayEvents = state.events[iso] || [];
+    const eventStore = isPmPd ? state.pdEvents : state.events;
+    const dayEvents = eventStore[iso] || [];
     eventsListContainer.innerHTML = '';
 
     if (dayEvents.length === 0) {
-      eventsListContainer.innerHTML =
-        '<p class="cal-events-empty">No events scheduled for this day.</p>';
+      eventsListContainer.innerHTML = isPmPd
+        ? '<p class="cal-events-empty">No afternoon PD events scheduled for this day.</p>'
+        : '<p class="cal-events-empty">No events scheduled for this day.</p>';
     } else {
       dayEvents.forEach((ev) => {
         const row = document.createElement('div');
@@ -1517,9 +1945,9 @@ export async function render(container, { onBack } = {}) {
         delBtn.setAttribute('aria-label', `Delete ${ev.title}`);
         delBtn.innerHTML = '&times;';
         delBtn.addEventListener('click', () => {
-          state.events[iso] = (state.events[iso] || []).filter((item) => item.id !== ev.id);
-          if (state.events[iso].length === 0) {
-            delete state.events[iso];
+          eventStore[iso] = (eventStore[iso] || []).filter((item) => item.id !== ev.id);
+          if (eventStore[iso].length === 0) {
+            delete eventStore[iso];
           }
           commitChange({ refreshEventsModal: true });
         });
@@ -1541,10 +1969,11 @@ export async function render(container, { onBack } = {}) {
     eventFormError.textContent = '';
   }
 
-  function openEventsModal(iso) {
+  function openEventsModal(iso, { scope = 'general' } = {}) {
     activeEventsModalIso = iso;
+    activeEventsModalScope = scope;
     resetEventForm();
-    renderEventsModalContent(iso);
+    renderEventsModalContent(iso, scope);
     if (!eventsModal.open) eventsModal.showModal();
   }
 
@@ -1617,11 +2046,12 @@ export async function render(container, { onBack } = {}) {
       return;
     }
 
-    if (!state.events[activeEventsModalIso]) {
-      state.events[activeEventsModalIso] = [];
+    const eventStore = activeEventsModalScope === 'pm-pd' ? state.pdEvents : state.events;
+    if (!eventStore[activeEventsModalIso]) {
+      eventStore[activeEventsModalIso] = [];
     }
 
-    state.events[activeEventsModalIso].push({
+    eventStore[activeEventsModalIso].push({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       title,
       isAllDay,
@@ -1646,7 +2076,7 @@ export async function render(container, { onBack } = {}) {
     if (state.currentMonthIdx > 0) {
       state.currentMonthIdx--;
       saveLocalState();
-      renderCalendar();
+      renderCalendar({ scrollSidebar: true, smoothScroll: true });
     }
   });
 
@@ -1655,7 +2085,7 @@ export async function render(container, { onBack } = {}) {
     if (state.currentMonthIdx < activeMonths.length - 1) {
       state.currentMonthIdx++;
       saveLocalState();
-      renderCalendar();
+      renderCalendar({ scrollSidebar: true, smoothScroll: true });
     }
   });
 
@@ -1667,9 +2097,10 @@ export async function render(container, { onBack } = {}) {
     state.lastDay = null;
     state.overrides = getDefaultOverrides(state.startYear);
     state.events = {};
+    state.pdEvents = {};
     state.staffMeetingTopics = {};
     saveLocalState();
-    renderCalendar();
+    renderCalendar({ scrollSidebar: true, smoothScroll: false });
   });
 
   syncBtn.addEventListener('click', () => {
@@ -1701,9 +2132,10 @@ export async function render(container, { onBack } = {}) {
       state.lastDay = null;
       state.overrides = getDefaultOverrides(state.startYear);
       state.events = {};
+      state.pdEvents = {};
       state.staffMeetingTopics = {};
       localStorage.removeItem(STORAGE_KEY);
-      renderCalendar();
+      renderCalendar({ scrollSidebar: true, smoothScroll: false });
       await syncToGoogleSheet([]);
       if (root.isConnected) resetModal.close();
     } finally {
@@ -1736,6 +2168,6 @@ export async function render(container, { onBack } = {}) {
 
   // Initialize UI on current school year/month and hydrate from Google Sheets
   initSchoolYearDropdown();
-  renderCalendar();
+  renderCalendar({ scrollSidebar: true, smoothScroll: false });
   await loadFromGoogleSheet();
 }
