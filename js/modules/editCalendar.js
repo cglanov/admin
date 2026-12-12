@@ -3,6 +3,7 @@ import { getCalendarSchedule, saveCalendarSchedule } from '../services/sheetsSer
 
 const HALF_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const STORAGE_KEY = 'school_master_calendar_state_v1';
+const STAFF_MEETING_PREFIX = 'Staff Meeting: ';
 
 // Next 25 Good Fridays (2027–2051), 2 days before Gregorian Easter Sunday
 const GOOD_FRIDAY_DATES = {
@@ -33,8 +34,8 @@ const GOOD_FRIDAY_DATES = {
   2051: '2051-03-31'
 };
 
-// August (month 7) through June (month 5 of next year)
-const SCHOOL_MONTHS = [
+// August (month 7) through June (month 5 of next year); July added dynamically if Snow Days push into July
+const BASE_SCHOOL_MONTHS = [
   { month: 7, yearOffset: 0, name: 'August' },
   { month: 8, yearOffset: 0, name: 'September' },
   { month: 9, yearOffset: 0, name: 'October' },
@@ -70,6 +71,14 @@ function formatDisplayDate(iso) {
     day: 'numeric',
     year: 'numeric'
   });
+}
+
+function escapeHTML(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
 function formatTime12Hour(time24) {
@@ -150,6 +159,12 @@ function isWeekday(date) {
 
 function getJuneEndISO(startYear) {
   return `${startYear + 1}-06-30`;
+}
+
+function getJuneLastWeekdayISO(startYear) {
+  const d = parseISO(getJuneEndISO(startYear));
+  while (!isWeekday(d)) d.setDate(d.getDate() - 1);
+  return toISO(d);
 }
 
 function addDays(date, days) {
@@ -330,16 +345,32 @@ function computeSchedule(state) {
   const scheduleMap = {};
   const exportList = [];
   const eventsByDate = state.events || {};
+  const topicsByDate = state.staffMeetingTopics || {};
   let fullDays = 0;
   let halfDays = 0;
   let halfPdDays = 0;
   let halfConfDays = 0;
   let pdDays = 0;
+  let snowDays = 0;
+
+  function buildDaySheetEvents(iso, isStaffMeeting) {
+    const list = [];
+    const topic = isStaffMeeting ? String(topicsByDate[iso] || '').trim() : '';
+    if (topic) {
+      list.push(`${STAFF_MEETING_PREFIX}${topic} ** All Day`);
+    }
+    (eventsByDate[iso] || []).forEach((ev) => {
+      list.push(serializeEventForSheet(ev));
+    });
+    return list;
+  }
 
   if (!state.firstDay) {
     Object.entries(state.overrides || {}).forEach(([iso, override]) => {
       if (override === 'noschool') {
         scheduleMap[iso] = { type: 'noschool', label: 'No School' };
+      } else if (override === 'snow') {
+        scheduleMap[iso] = { type: 'snow', label: 'Snow Day' };
       } else if (override === 'pd') {
         scheduleMap[iso] = { type: 'pd', label: 'PD Day' };
       } else if (override === 'half' || override === 'half-pd' || override === 'half-conf') {
@@ -353,11 +384,10 @@ function computeSchedule(state) {
       }
     });
 
-    // Export any standalone events added even before First Day is set
     Object.keys(eventsByDate)
       .sort()
       .forEach((iso) => {
-        const dayEvents = (eventsByDate[iso] || []).map(serializeEventForSheet);
+        const dayEvents = buildDaySheetEvents(iso, false);
         if (dayEvents.length > 0) {
           const entry = scheduleMap[iso];
           exportList.push({
@@ -385,7 +415,8 @@ function computeSchedule(state) {
         halfDays: 0,
         halfPdDays: 0,
         halfConfDays: 0,
-        pdDays: 0
+        pdDays: 0,
+        snowDays: 0
       }
     };
   }
@@ -393,40 +424,29 @@ function computeSchedule(state) {
   const start = parseISO(state.firstDay);
   const juneEnd = parseISO(getJuneEndISO(state.startYear));
   const end = state.lastDay ? parseISO(state.lastDay) : juneEnd;
-  const exportedDates = new Set();
 
   let fullCounter = 1; // 1..6
   let halfIndex = 0;   // 0..5 -> A..F
 
+  // First pass: assign day types and rotating Day # / Day A–F
+  const rawRows = [];
   for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
     if (!isWeekday(d)) continue;
 
     const iso = toISO(d);
     const override = state.overrides[iso] || 'full';
-    const dayEvents = (eventsByDate[iso] || []).map(serializeEventForSheet);
 
     if (override === 'noschool') {
       scheduleMap[iso] = { type: 'noschool', label: 'No School' };
-      // Only include No School days in sheet if they contain scheduled events
-      if (dayEvents.length > 0) {
-        exportList.push({
-          date: iso,
-          dayType: 'No School',
-          afternoon: '',
-          events: dayEvents
-        });
-        exportedDates.add(iso);
-      }
+      rawRows.push({ iso, dayType: 'No School', afternoon: '', isNoSchool: true });
+    } else if (override === 'snow') {
+      scheduleMap[iso] = { type: 'snow', label: 'Snow Day' };
+      snowDays++;
+      rawRows.push({ iso, dayType: 'Snow Day', afternoon: '', isSnow: true });
     } else if (override === 'pd') {
       scheduleMap[iso] = { type: 'pd', label: 'PD Day' };
       pdDays++;
-      exportList.push({
-        date: iso,
-        dayType: 'PD Day',
-        afternoon: '',
-        events: dayEvents
-      });
-      exportedDates.add(iso);
+      rawRows.push({ iso, dayType: 'PD Day', afternoon: '' });
     } else if (override === 'half' || override === 'half-pd' || override === 'half-conf') {
       const letter = HALF_LETTERS[halfIndex];
       const label = `Day ${letter}`;
@@ -443,34 +463,52 @@ function computeSchedule(state) {
       if (pmType === 'conf') halfConfDays++;
       const afternoonLabel =
         pmType === 'pd' ? 'PD' : pmType === 'conf' ? 'Conferences' : 'No School';
-      exportList.push({
-        date: iso,
-        dayType: label,
-        afternoon: afternoonLabel,
-        events: dayEvents
-      });
-      exportedDates.add(iso);
+      rawRows.push({ iso, dayType: label, afternoon: afternoonLabel });
     } else {
       const label = `Day ${fullCounter}`;
       scheduleMap[iso] = { type: 'full', label };
       fullCounter = (fullCounter % 6) + 1;
       fullDays++;
-      exportList.push({
-        date: iso,
-        dayType: label,
-        afternoon: '',
-        events: dayEvents
-      });
-      exportedDates.add(iso);
+      rawRows.push({ iso, dayType: label, afternoon: '' });
     }
   }
+
+  // Second pass: determine Staff Meeting days (first 4 full Tuesdays of each month) & build exportList
+  const staffMeetingsByMonth = {};
+  const exportedDates = new Set();
+
+  rawRows.forEach((row) => {
+    const d = parseISO(row.iso);
+    const ymKey = `${d.getFullYear()}-${d.getMonth()}`;
+    if (!staffMeetingsByMonth[ymKey]) {
+      staffMeetingsByMonth[ymKey] = getMonthStaffMeetingDates(
+        d.getFullYear(),
+        d.getMonth(),
+        scheduleMap
+      );
+    }
+    const isStaffMeeting = staffMeetingsByMonth[ymKey].has(row.iso);
+    const dayEvents = buildDaySheetEvents(row.iso, isStaffMeeting);
+
+    if (row.isNoSchool && dayEvents.length === 0) {
+      return; // Exclude plain No School days from Master Schedule unless they have events
+    }
+
+    exportList.push({
+      date: row.iso,
+      dayType: row.dayType,
+      afternoon: row.afternoon,
+      events: dayEvents
+    });
+    exportedDates.add(row.iso);
+  });
 
   // Include any dates outside [firstDay..lastDay] that have scheduled events
   Object.keys(eventsByDate)
     .sort()
     .forEach((iso) => {
       if (exportedDates.has(iso)) return;
-      const dayEvents = (eventsByDate[iso] || []).map(serializeEventForSheet);
+      const dayEvents = buildDaySheetEvents(iso, false);
       if (dayEvents.length > 0) {
         exportList.push({
           date: iso,
@@ -492,7 +530,8 @@ function computeSchedule(state) {
       halfDays,
       halfPdDays,
       halfConfDays,
-      pdDays
+      pdDays,
+      snowDays
     }
   };
 }
@@ -505,11 +544,20 @@ export async function render(container, { onBack } = {}) {
   let state = {
     startYear: currentContext.startYear,
     currentMonthIdx: currentContext.monthIdx,
-    firstDay: null, // "YYYY-MM-DD"
-    lastDay: null,  // "YYYY-MM-DD"
+    firstDay: null,           // "YYYY-MM-DD"
+    lastDay: null,            // "YYYY-MM-DD"
     overrides: getDefaultOverrides(currentContext.startYear),
-    events: {}      // { [iso]: Array<{ id, title, isAllDay, startTime, endTime }> }
+    events: {},               // { [iso]: Array<{ id, title, isAllDay, startTime, endTime }> }
+    staffMeetingTopics: {}    // { [iso]: string }
   };
+
+  function getActiveSchoolMonths() {
+    const months = [...BASE_SCHOOL_MONTHS];
+    if (state.lastDay && state.lastDay >= `${state.startYear + 1}-07-01`) {
+      months.push({ month: 6, yearOffset: 1, name: 'July' });
+    }
+    return months;
+  }
 
   function saveLocalState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -525,6 +573,10 @@ export async function render(container, { onBack } = {}) {
             parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {};
           const parsedEvents =
             parsed.events && typeof parsed.events === 'object' ? parsed.events : {};
+          const parsedTopics =
+            parsed.staffMeetingTopics && typeof parsed.staffMeetingTopics === 'object'
+              ? parsed.staffMeetingTopics
+              : {};
 
           state = {
             ...state,
@@ -533,7 +585,8 @@ export async function render(container, { onBack } = {}) {
             overrides: parsed.firstDay
               ? parsedOverrides
               : { ...getDefaultOverrides(currentContext.startYear), ...parsedOverrides },
-            events: parsedEvents
+            events: parsedEvents,
+            staffMeetingTopics: parsedTopics
           };
         }
       }
@@ -591,40 +644,76 @@ export async function render(container, { onBack } = {}) {
         <span><i class="cal-swatch cal-swatch-half-conf"></i> Half Day (PM: Conferences)</span>
         <span><i class="cal-swatch cal-swatch-half"></i> Half Day (PM: No School)</span>
         <span><i class="cal-swatch cal-swatch-pd"></i> PD Day</span>
+        <span><i class="cal-swatch cal-swatch-snow"></i> Snow Day</span>
         <span><i class="cal-swatch cal-swatch-noschool"></i> No School / Weekend / Unscheduled</span>
       </div>
 
-      <!-- Unified Day & Event Modal -->
-      <dialog id="cal-day-modal" class="modal cal-modal">
+      <!-- POPUP 1: Day Type & Schedule Settings Modal (triggered by clicking bottom 'Day #' badge) -->
+      <dialog id="cal-day-type-modal" class="modal cal-modal">
         <div class="modal-content cal-modal-content">
           <div class="edit-modal-header">
-            <h3 id="cal-modal-date-title">Selected Date</h3>
-            <button id="cal-btn-x-day-modal" class="icon-close-btn" type="button" aria-label="Close">&times;</button>
+            <h3 id="cal-type-modal-title">Day Settings</h3>
+            <button id="cal-btn-x-type-modal" class="icon-close-btn" type="button" aria-label="Close">&times;</button>
           </div>
-          <p id="cal-modal-date-sub" class="cal-modal-sub"></p>
+          <p id="cal-type-modal-sub" class="cal-modal-sub"></p>
 
-          <!-- Top Day Type Buttons -->
-          <div id="cal-modal-top-types" class="cal-modal-top-types"></div>
+          <div id="cal-type-modal-options" class="cal-type-options-grid"></div>
 
-          <!-- Half Day PM Setting (appears when right side of a Half Day is clicked) -->
-          <div id="cal-modal-pm-section" class="cal-modal-pm-section hidden"></div>
+          <!-- Half Day PM setting sub-panel -->
+          <div id="cal-type-modal-pm" class="cal-modal-pm-section hidden"></div>
 
-          <!-- Optional First/Last Day Boundary Actions -->
-          <div id="cal-modal-boundary-actions" class="cal-modal-boundary-actions"></div>
+          <!-- First Day / Last Day boundary buttons -->
+          <div id="cal-type-modal-boundaries" class="cal-modal-boundary-actions"></div>
 
-          <!-- Discrete Events Section -->
+          <div class="cal-modal-footer">
+            <button id="cal-btn-close-type-modal" class="btn-secondary" type="button">Close</button>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- POPUP 2: Events & Staff Meeting Modal (triggered by clicking main body of calendar square) -->
+      <dialog id="cal-events-modal" class="modal cal-modal">
+        <div class="modal-content cal-modal-content">
+          <div class="edit-modal-header">
+            <h3 id="cal-events-modal-title">Scheduled Events</h3>
+            <button id="cal-btn-x-events-modal" class="icon-close-btn" type="button" aria-label="Close">&times;</button>
+          </div>
+          <p id="cal-events-modal-sub" class="cal-modal-sub"></p>
+
+          <!-- Special Input Slot for Staff Meeting Days -->
+          <div id="cal-staff-meeting-slot" class="cal-staff-meeting-slot hidden">
+            <label for="cal-staff-meeting-topic-input" class="cal-staff-meeting-label">
+              Staff Meeting Topic
+            </label>
+            <div class="cal-staff-meeting-row">
+              <input
+                type="text"
+                id="cal-staff-meeting-topic-input"
+                placeholder="Enter topic for this staff meeting..."
+              />
+              <button type="button" id="cal-btn-save-topic" class="btn-primary cal-small-btn">
+                Save Topic
+              </button>
+              <button type="button" id="cal-btn-clear-topic" class="btn-secondary cal-small-btn hidden">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <!-- Existing Discrete Events List -->
           <div class="cal-modal-events-section">
             <div class="cal-events-header">
-              <h4>Scheduled Events</h4>
+              <h4>Events on This Day</h4>
             </div>
             <div id="cal-modal-events-list" class="cal-modal-events-list"></div>
 
+            <!-- Add New Event Form -->
             <form id="cal-event-form" class="cal-event-form">
               <div class="cal-event-input-row">
                 <input
                   type="text"
                   id="cal-event-title-input"
-                  placeholder="Event description (e.g., Assembly, Field Trip)"
+                  placeholder="Event info (e.g., Assembly, Field Trip)"
                   required
                 />
                 <select id="cal-event-time-mode" aria-label="Event timing">
@@ -657,7 +746,7 @@ export async function render(container, { onBack } = {}) {
           </div>
 
           <div class="cal-modal-footer">
-            <button id="cal-btn-close-modal" class="btn-secondary" type="button">Done</button>
+            <button id="cal-btn-close-events-modal" class="btn-secondary" type="button">Done</button>
           </div>
         </div>
       </dialog>
@@ -696,12 +785,24 @@ export async function render(container, { onBack } = {}) {
   const syncBtn = root.querySelector('#cal-btn-sync');
   const resetBtn = root.querySelector('#cal-btn-reset');
 
-  const dayModal = root.querySelector('#cal-day-modal');
-  const dayModalTitle = root.querySelector('#cal-modal-date-title');
-  const dayModalSub = root.querySelector('#cal-modal-date-sub');
-  const topTypesContainer = root.querySelector('#cal-modal-top-types');
-  const pmSectionContainer = root.querySelector('#cal-modal-pm-section');
-  const boundaryActionsContainer = root.querySelector('#cal-modal-boundary-actions');
+  // Popup 1: Day Type Modal refs
+  const dayTypeModal = root.querySelector('#cal-day-type-modal');
+  const typeModalTitle = root.querySelector('#cal-type-modal-title');
+  const typeModalSub = root.querySelector('#cal-type-modal-sub');
+  const typeModalOptions = root.querySelector('#cal-type-modal-options');
+  const typeModalPm = root.querySelector('#cal-type-modal-pm');
+  const typeModalBoundaries = root.querySelector('#cal-type-modal-boundaries');
+  const closeTypeModalBtn = root.querySelector('#cal-btn-close-type-modal');
+  const xTypeModalBtn = root.querySelector('#cal-btn-x-type-modal');
+
+  // Popup 2: Events & Staff Meeting Modal refs
+  const eventsModal = root.querySelector('#cal-events-modal');
+  const eventsModalTitle = root.querySelector('#cal-events-modal-title');
+  const eventsModalSub = root.querySelector('#cal-events-modal-sub');
+  const staffMeetingSlot = root.querySelector('#cal-staff-meeting-slot');
+  const staffMeetingTopicInput = root.querySelector('#cal-staff-meeting-topic-input');
+  const saveTopicBtn = root.querySelector('#cal-btn-save-topic');
+  const clearTopicBtn = root.querySelector('#cal-btn-clear-topic');
   const eventsListContainer = root.querySelector('#cal-modal-events-list');
   const eventForm = root.querySelector('#cal-event-form');
   const eventTitleInput = root.querySelector('#cal-event-title-input');
@@ -712,17 +813,19 @@ export async function render(container, { onBack } = {}) {
   const eventEndLabel = root.querySelector('#cal-event-end-label');
   const eventEndInput = root.querySelector('#cal-event-end-input');
   const eventFormError = root.querySelector('#cal-event-form-error');
-  const closeDayModalBtn = root.querySelector('#cal-btn-close-modal');
-  const xDayModalBtn = root.querySelector('#cal-btn-x-day-modal');
+  const closeEventsModalBtn = root.querySelector('#cal-btn-close-events-modal');
+  const xEventsModalBtn = root.querySelector('#cal-btn-x-events-modal');
 
+  // Reset Modal refs
   const resetModal = root.querySelector('#cal-reset-modal');
   const resetCloseX = root.querySelector('#cal-reset-close-x');
   const resetCancelBtn = root.querySelector('#cal-reset-cancel');
   const resetConfirmBtn = root.querySelector('#cal-reset-confirm');
 
   let syncLabelTimer = null;
-  let activeModalIso = null;
-  let activeModalShowPm = false;
+  let activeTypeModalIso = null;
+  let activeTypeModalFocusPm = false;
+  let activeEventsModalIso = null;
 
   function setSyncButtonFeedback(label, durationMs = 2000) {
     if (!root.isConnected) return;
@@ -750,7 +853,7 @@ export async function render(container, { onBack } = {}) {
 
   function reconstructStateFromRows(rows) {
     const schoolYearStartISO = `${state.startYear}-08-01`;
-    const schoolYearEndISO = getJuneEndISO(state.startYear);
+    const schoolYearEndISO = `${state.startYear + 1}-07-31`;
     const matchingRows = rows.filter(
       (r) => r.date >= schoolYearStartISO && r.date <= schoolYearEndISO
     );
@@ -758,23 +861,38 @@ export async function render(container, { onBack } = {}) {
     if (matchingRows.length === 0) return false;
 
     const eventsMap = {};
+    const topicsMap = {};
+
     matchingRows.forEach((r) => {
       if (Array.isArray(r.events) && r.events.length > 0) {
-        const parsed = r.events.map(parseEventFromSheet).filter(Boolean);
-        if (parsed.length > 0) {
-          eventsMap[r.date] = parsed;
+        const parsedEvents = [];
+        r.events.forEach((rawEv) => {
+          const str = String(rawEv || '').trim();
+          if (str.startsWith(STAFF_MEETING_PREFIX)) {
+            const topicPart = str.slice(STAFF_MEETING_PREFIX.length).split(' ** ')[0].trim();
+            if (topicPart) {
+              topicsMap[r.date] = topicPart;
+            }
+          } else {
+            const parsed = parseEventFromSheet(str);
+            if (parsed) parsedEvents.push(parsed);
+          }
+        });
+        if (parsedEvents.length > 0) {
+          eventsMap[r.date] = parsedEvents;
         }
       }
     });
+
+    state.events = eventsMap;
+    state.staffMeetingTopics = topicsMap;
 
     const instructionalRows = matchingRows.filter(
       (r) => r.dayType && r.dayType !== 'No School'
     );
 
-    state.events = eventsMap;
-
     if (instructionalRows.length === 0) {
-      return Object.keys(eventsMap).length > 0;
+      return Object.keys(eventsMap).length > 0 || Object.keys(topicsMap).length > 0;
     }
 
     const sorted = [...instructionalRows].sort((a, b) => a.date.localeCompare(b.date));
@@ -798,6 +916,8 @@ export async function render(container, { onBack } = {}) {
 
       if (!dayType || dayType === 'No School') {
         overrides[iso] = 'noschool';
+      } else if (dayType === 'Snow Day') {
+        overrides[iso] = 'snow';
       } else if (dayType === 'PD Day') {
         overrides[iso] = 'pd';
       } else if (/^Day [A-F]$/i.test(dayType)) {
@@ -820,12 +940,7 @@ export async function render(container, { onBack } = {}) {
 
     state.firstDay = firstDate;
 
-    const juneLastWeekday = (() => {
-      const d = parseISO(getJuneEndISO(state.startYear));
-      while (!isWeekday(d)) d.setDate(d.getDate() - 1);
-      return toISO(d);
-    })();
-
+    const juneLastWeekday = getJuneLastWeekdayISO(state.startYear);
     state.lastDay = lastDate !== juneLastWeekday ? lastDate : null;
     state.overrides = overrides;
     return true;
@@ -874,30 +989,37 @@ export async function render(container, { onBack } = {}) {
     }
   }
 
-  function renderCellEventsHTML(iso) {
+  function renderCellEventsHTML(iso, isStaffMeeting) {
     const dayEvents = state.events[iso] || [];
-    if (dayEvents.length === 0) return '';
+    const topic = isStaffMeeting ? String(state.staffMeetingTopics[iso] || '').trim() : '';
 
-    const items = dayEvents
-      .map((ev) => {
-        const timeStr = formatEventTimeDisplay(ev);
-        const safeTitle = ev.title
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
-        return `<div class="cal-cell-event-item" title="${safeTitle} (${timeStr})"><span class="cal-ev-time">${timeStr}:</span> ${safeTitle}</div>`;
-      })
-      .join('');
+    if (!topic && dayEvents.length === 0) return '';
 
-    return `<div class="cal-cell-events">${items}</div>`;
+    const parts = [];
+    if (topic) {
+      const safeTopic = escapeHTML(topic);
+      parts.push(
+        `<div class="cal-cell-event-item is-staff-topic" title="Staff Meeting: ${safeTopic}"><span class="cal-ev-time">Topic:</span> ${safeTopic}</div>`
+      );
+    }
+
+    dayEvents.forEach((ev) => {
+      const timeStr = formatEventTimeDisplay(ev);
+      const safeTitle = escapeHTML(ev.title);
+      parts.push(
+        `<div class="cal-cell-event-item" title="${safeTitle} (${timeStr})"><span class="cal-ev-time">${timeStr}:</span> ${safeTitle}</div>`
+      );
+    });
+
+    return `<div class="cal-cell-events">${parts.join('')}</div>`;
   }
 
-  // Dynamically scale event text size so all scheduled event info fits inside its calendar square
+  // Dynamically scale event & topic text size so everything fits inside its calendar square
   function fitAllCellEvents() {
     const containers = grid.querySelectorAll('.cal-cell-events');
     containers.forEach((el) => {
       let fontSize = 11.5; // px starting max size
-      const minFontSize = 6.5;
+      const minFontSize = 6;
       el.style.fontSize = `${fontSize}px`;
       el.style.lineHeight = '1.15';
 
@@ -914,7 +1036,12 @@ export async function render(container, { onBack } = {}) {
   function renderCalendar() {
     const { scheduleMap, stats } = computeSchedule(state);
     const holidayLabels = getHolidayLabels(state.startYear);
-    const monthInfo = SCHOOL_MONTHS[state.currentMonthIdx];
+    const activeMonths = getActiveSchoolMonths();
+    if (state.currentMonthIdx >= activeMonths.length) {
+      state.currentMonthIdx = activeMonths.length - 1;
+    }
+
+    const monthInfo = activeMonths[state.currentMonthIdx];
     const year = state.startYear + monthInfo.yearOffset;
     const month = monthInfo.month;
     const staffMeetingDates = getMonthStaffMeetingDates(year, month, scheduleMap);
@@ -924,11 +1051,12 @@ export async function render(container, { onBack } = {}) {
     if (stats.halfPdDays > 0) halfNotes.push(`${stats.halfPdDays} PM PD`);
     if (stats.halfConfDays > 0) halfNotes.push(`${stats.halfConfDays} Conferences`);
     const halfNoteStr = halfNotes.length > 0 ? ` (${halfNotes.join(', ')})` : '';
-    schoolDayCountEl.title = `Full Days: ${stats.fullDays} | Half Days: ${stats.halfDays}${halfNoteStr} | PD Days: ${stats.pdDays}`;
+    const snowNoteStr = stats.snowDays > 0 ? ` | Snow Days: ${stats.snowDays}` : '';
+    schoolDayCountEl.title = `Full Days: ${stats.fullDays} | Half Days: ${stats.halfDays}${halfNoteStr} | PD Days: ${stats.pdDays}${snowNoteStr}`;
 
     monthTitle.textContent = `${monthInfo.name} ${year}`;
     prevMonthBtn.disabled = state.currentMonthIdx === 0;
-    nextMonthBtn.disabled = state.currentMonthIdx === SCHOOL_MONTHS.length - 1;
+    nextMonthBtn.disabled = state.currentMonthIdx === activeMonths.length - 1;
 
     grid.innerHTML = '';
 
@@ -963,7 +1091,7 @@ export async function render(container, { onBack } = {}) {
       const isFirst = state.firstDay === iso;
       const isLast = state.lastDay === iso;
       const isStaffMeeting = staffMeetingDates.has(iso);
-      const eventsHTML = renderCellEventsHTML(iso);
+      const eventsHTML = renderCellEventsHTML(iso, isStaffMeeting);
 
       let badgesHTML = '';
       if (isFirst) badgesHTML += '<span class="cal-badge cal-badge-first">First Day</span>';
@@ -972,7 +1100,7 @@ export async function render(container, { onBack } = {}) {
         badgesHTML += '<span class="cal-badge cal-badge-staff-meeting">Staff Meeting</span>';
       }
 
-      // Split interactive cell for Half Days (Left: Day settings | Right: Half Day PM + Day settings)
+      // Split interactive cell for Half Days
       if (entry && entry.type === 'half') {
         const pmType =
           entry.pmType === 'pd' ? 'pd' : entry.pmType === 'conf' ? 'conf' : 'noschool';
@@ -982,40 +1110,46 @@ export async function render(container, { onBack } = {}) {
         const splitCell = document.createElement('div');
         splitCell.className = `cal-day-cell is-split type-half${pmType !== 'noschool' ? ` type-half-${pmType}` : ''}`;
 
-        const leftBtn = document.createElement('button');
-        leftBtn.type = 'button';
-        leftBtn.className = 'cal-half-side cal-half-left';
-        leftBtn.title = 'Click to edit day settings & events';
-        leftBtn.innerHTML = `
+        // Left side: main body opens Events modal; bottom 'Day #' badge opens Day Type modal
+        const leftSide = document.createElement('div');
+        leftSide.className = 'cal-half-side cal-half-left';
+        leftSide.title = 'Click square to add/view events';
+        leftSide.innerHTML = `
           <div class="cal-cell-top">
             <span class="cal-date-num">${d.getDate()}</span>
           </div>
           ${eventsHTML}
-          <div class="cal-day-label">${entry.label}</div>
+          <button type="button" class="cal-day-label cal-day-type-trigger" title="Click to change day type">${entry.label}</button>
         `;
-        leftBtn.addEventListener('click', () => openDayModal(iso, { showPmSettings: false }));
+        leftSide.addEventListener('click', () => openEventsModal(iso));
+        leftSide.querySelector('.cal-day-type-trigger').addEventListener('click', (e) => {
+          e.stopPropagation();
+          openDayTypeModal(iso, { focusPm: false });
+        });
 
+        // Right side: opens Day Type modal focused on Half Day PM settings
         const rightBtn = document.createElement('button');
         rightBtn.type = 'button';
         rightBtn.className = `cal-half-side cal-half-right pm-${pmType}`;
-        rightBtn.title = 'Click right side to configure Half Day PM & events';
+        rightBtn.title = 'Click right side to set Half Day PM';
         rightBtn.innerHTML = `
           <div class="cal-cell-top">
             <div class="cal-badges">${badgesHTML}</div>
           </div>
           <div class="cal-day-label cal-half-pm-label">${pmLabel}</div>
         `;
-        rightBtn.addEventListener('click', () => openDayModal(iso, { showPmSettings: true }));
+        rightBtn.addEventListener('click', () => openDayTypeModal(iso, { focusPm: true }));
 
-        splitCell.append(leftBtn, rightBtn);
+        splitCell.append(leftSide, rightBtn);
         grid.appendChild(splitCell);
         renderedCells++;
         continue;
       }
 
-      const cell = document.createElement('button');
-      cell.type = 'button';
+      // Standard weekday cell: main body opens Events modal; bottom badge opens Day Type modal
+      const cell = document.createElement('div');
       cell.className = 'cal-day-cell';
+      cell.title = 'Click square to add/view events';
 
       if (entry) {
         cell.classList.add(`type-${entry.type}`);
@@ -1039,12 +1173,17 @@ export async function render(container, { onBack } = {}) {
         ${eventsHTML}
         ${
           entry
-            ? `<div class="cal-day-label">${entry.label}</div>`
-            : '<div class="cal-unscheduled">Not scheduled</div>'
+            ? `<button type="button" class="cal-day-label cal-day-type-trigger" title="Click to change day type">${entry.label}</button>`
+            : `<button type="button" class="cal-unscheduled cal-day-type-trigger" title="Click to schedule day">Not scheduled</button>`
         }
       `;
 
-      cell.addEventListener('click', () => openDayModal(iso, { showPmSettings: false }));
+      cell.addEventListener('click', () => openEventsModal(iso));
+      cell.querySelector('.cal-day-type-trigger').addEventListener('click', (e) => {
+        e.stopPropagation();
+        openDayTypeModal(iso, { focusPm: false });
+      });
+
       grid.appendChild(cell);
       renderedCells++;
     }
@@ -1063,11 +1202,14 @@ export async function render(container, { onBack } = {}) {
     requestAnimationFrame(fitAllCellEvents);
   }
 
-  function commitChange({ refreshModal = false } = {}) {
+  function commitChange({ refreshTypeModal = false, refreshEventsModal = false } = {}) {
     saveLocalState();
     renderCalendar();
-    if (refreshModal && activeModalIso && dayModal.open) {
-      renderDayModalContent(activeModalIso, activeModalShowPm);
+    if (refreshTypeModal && activeTypeModalIso && dayTypeModal.open) {
+      renderDayTypeModalContent(activeTypeModalIso, activeTypeModalFocusPm);
+    }
+    if (refreshEventsModal && activeEventsModalIso && eventsModal.open) {
+      renderEventsModalContent(activeEventsModalIso);
     }
     const { exportList } = computeSchedule(state);
     syncToGoogleSheet(exportList);
@@ -1082,8 +1224,48 @@ export async function render(container, { onBack } = {}) {
     });
   }
 
+  // Push or pull Last Day by 1 school day when Snow Day is added or removed
+  function shiftLastDayForSnow(delta) {
+    if (!state.firstDay || delta === 0) return;
+    const juneLast = getJuneLastWeekdayISO(state.startYear);
+    let cursor = parseISO(state.lastDay || juneLast);
+
+    if (delta > 0) {
+      cursor = addDays(cursor, 1);
+      while (
+        !isWeekday(cursor) ||
+        state.overrides[toISO(cursor)] === 'noschool' ||
+        state.overrides[toISO(cursor)] === 'pd' ||
+        state.overrides[toISO(cursor)] === 'snow'
+      ) {
+        cursor = addDays(cursor, 1);
+      }
+      state.lastDay = toISO(cursor);
+    } else {
+      cursor = addDays(cursor, -1);
+      while (
+        toISO(cursor) > state.firstDay &&
+        (!isWeekday(cursor) ||
+          state.overrides[toISO(cursor)] === 'noschool' ||
+          state.overrides[toISO(cursor)] === 'pd' ||
+          state.overrides[toISO(cursor)] === 'snow')
+      ) {
+        cursor = addDays(cursor, -1);
+      }
+      const nextLast = toISO(cursor);
+      state.lastDay = nextLast === juneLast ? null : nextLast;
+    }
+  }
+
+  // =========================================================
+  // POPUP 1: Day Type Modal (Full Day / Half Day / PD Day / No School / Snow Day)
+  // =========================================================
   function applyDayTypeSelection(iso, targetType) {
-    if (!state.firstDay) {
+    const wasFirstDayUnset = !state.firstDay;
+    const prevOverride = state.overrides[iso] || 'full';
+    const wasSnow = !wasFirstDayUnset && prevOverride === 'snow';
+
+    if (wasFirstDayUnset) {
       state.firstDay = iso;
       state.overrides = { ...getDefaultOverrides(state.startYear), ...state.overrides };
       state.lastDay = null;
@@ -1095,78 +1277,43 @@ export async function render(container, { onBack } = {}) {
 
     if (targetType === 'full') {
       delete state.overrides[iso];
-      activeModalShowPm = false;
+      activeTypeModalFocusPm = false;
     } else if (targetType === 'half') {
       const existing = state.overrides[iso];
       if (existing !== 'half' && existing !== 'half-pd' && existing !== 'half-conf') {
         state.overrides[iso] = getDefaultHalfDayOverride(iso);
       }
+      activeTypeModalFocusPm = true;
     } else if (targetType === 'pd') {
       state.overrides[iso] = 'pd';
-      activeModalShowPm = false;
+      activeTypeModalFocusPm = false;
     } else if (targetType === 'noschool') {
       state.overrides[iso] = 'noschool';
-      activeModalShowPm = false;
+      activeTypeModalFocusPm = false;
+    } else if (targetType === 'snow') {
+      state.overrides[iso] = 'snow';
+      activeTypeModalFocusPm = false;
     }
 
-    if (state.lastDay && iso > state.lastDay && targetType !== 'noschool') {
+    const isNowSnow = targetType === 'snow';
+    if (!wasSnow && isNowSnow) {
+      shiftLastDayForSnow(1);
+    } else if (wasSnow && !isNowSnow) {
+      shiftLastDayForSnow(-1);
+    }
+
+    if (state.lastDay && iso > state.lastDay && targetType !== 'noschool' && targetType !== 'snow') {
       state.lastDay = iso;
     }
 
-    commitChange({ refreshModal: true });
+    commitChange({ refreshTypeModal: true });
   }
 
-  function renderModalEventsList(iso) {
-    const dayEvents = state.events[iso] || [];
-    eventsListContainer.innerHTML = '';
-
-    if (dayEvents.length === 0) {
-      eventsListContainer.innerHTML =
-        '<p class="cal-events-empty">No discrete events scheduled for this date.</p>';
-      return;
-    }
-
-    dayEvents.forEach((ev) => {
-      const row = document.createElement('div');
-      row.className = 'cal-event-item-row';
-
-      const info = document.createElement('div');
-      info.className = 'cal-event-item-info';
-
-      const titleSpan = document.createElement('span');
-      titleSpan.className = 'cal-event-item-title';
-      titleSpan.textContent = ev.title;
-
-      const timeBadge = document.createElement('span');
-      timeBadge.className = 'cal-event-item-time';
-      timeBadge.textContent = formatEventTimeDisplay(ev);
-
-      info.append(titleSpan, timeBadge);
-
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'cal-event-delete-btn';
-      delBtn.title = 'Delete event';
-      delBtn.setAttribute('aria-label', `Delete ${ev.title}`);
-      delBtn.innerHTML = '&times;';
-      delBtn.addEventListener('click', () => {
-        state.events[iso] = (state.events[iso] || []).filter((item) => item.id !== ev.id);
-        if (state.events[iso].length === 0) {
-          delete state.events[iso];
-        }
-        commitChange({ refreshModal: true });
-      });
-
-      row.append(info, delBtn);
-      eventsListContainer.appendChild(row);
-    });
-  }
-
-  function renderDayModalContent(iso, showPmSettings) {
-    dayModalTitle.textContent = formatDisplayDate(iso);
-    topTypesContainer.innerHTML = '';
-    pmSectionContainer.innerHTML = '';
-    boundaryActionsContainer.innerHTML = '';
+  function renderDayTypeModalContent(iso, focusPm) {
+    typeModalTitle.textContent = formatDisplayDate(iso);
+    typeModalOptions.innerHTML = '';
+    typeModalPm.innerHTML = '';
+    typeModalBoundaries.innerHTML = '';
 
     const { scheduleMap } = computeSchedule(state);
     const holidayLabels = getHolidayLabels(state.startYear);
@@ -1174,7 +1321,7 @@ export async function render(container, { onBack } = {}) {
     const currentType = current ? current.type : null;
 
     if (!state.firstDay) {
-      dayModalSub.textContent = 'Select a day type to start the school year on this date, or add events below.';
+      typeModalSub.textContent = 'Select a day type to begin the school year on this date:';
     } else if (current) {
       const pmLabel =
         current.pmType === 'pd'
@@ -1182,36 +1329,38 @@ export async function render(container, { onBack } = {}) {
           : current.pmType === 'conf'
             ? 'Conferences'
             : 'No School';
-      const pmSuffix = current.type === 'half' ? ` (PM: ${pmLabel})` : '';
+      const pmSuffix = current.type === 'half' ? ` — PM: ${pmLabel}` : '';
       const holidaySuffix =
         current.type === 'noschool' && holidayLabels[iso]
-          ? ` — ${holidayLabels[iso]}`
+          ? ` (${holidayLabels[iso]})`
           : '';
-      dayModalSub.textContent = `Current status: ${current.label}${pmSuffix}${holidaySuffix}`;
+      typeModalSub.textContent = `Currently: ${current.label}${pmSuffix}${holidaySuffix}`;
     } else {
-      dayModalSub.textContent = 'Currently outside active school days.';
+      typeModalSub.textContent = 'Currently after the Last Day of School.';
     }
 
-    // Top row: 'Full Day', 'Half Day', 'PD Day', and 'No School' without parenthetical text
-    const dayTypeButtons = [
+    const dayOptions = [
       { id: 'full', label: 'Full Day' },
       { id: 'half', label: 'Half Day' },
       { id: 'pd', label: 'PD Day' },
-      { id: 'noschool', label: 'No School' }
+      { id: 'noschool', label: 'No School' },
+      { id: 'snow', label: 'Snow Day', note: '+1 Last Day' }
     ];
 
-    dayTypeButtons.forEach(({ id, label }) => {
+    dayOptions.forEach(({ id, label, note }) => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `cal-top-type-btn${currentType === id ? ' is-selected' : ''}`;
-      btn.textContent = label;
+      btn.className = `cal-type-option-btn${currentType === id ? ' is-selected' : ''}`;
+      btn.innerHTML = note
+        ? `<span>${label}</span><small class="cal-type-option-note">${note}</small>`
+        : `<span>${label}</span>`;
       btn.addEventListener('click', () => applyDayTypeSelection(iso, id));
-      topTypesContainer.appendChild(btn);
+      typeModalOptions.appendChild(btn);
     });
 
-    // Half Day PM Setting (appears when user clicked the right side of a Half Day)
-    if (showPmSettings && currentType === 'half') {
-      pmSectionContainer.classList.remove('hidden');
+    // Show Half Day PM settings whenever this day is a Half Day (or opened from right half)
+    if (currentType === 'half' || focusPm) {
+      typeModalPm.classList.remove('hidden');
 
       const pmHeading = document.createElement('div');
       pmHeading.className = 'cal-pm-heading';
@@ -1243,17 +1392,17 @@ export async function render(container, { onBack } = {}) {
         pmBtn.textContent = opt.label;
         pmBtn.addEventListener('click', () => {
           state.overrides[iso] = opt.override;
-          commitChange({ refreshModal: true });
+          commitChange({ refreshTypeModal: true });
         });
         pmBtnRow.appendChild(pmBtn);
       });
 
-      pmSectionContainer.append(pmHeading, pmBtnRow);
+      typeModalPm.append(pmHeading, pmBtnRow);
     } else {
-      pmSectionContainer.classList.add('hidden');
+      typeModalPm.classList.add('hidden');
     }
 
-    // Compact secondary boundary controls when First Day is already set
+    // First Day / Last Day boundary controls
     if (state.firstDay && iso >= state.firstDay) {
       if (state.firstDay !== iso) {
         const setFirstBtn = document.createElement('button');
@@ -1262,16 +1411,20 @@ export async function render(container, { onBack } = {}) {
         setFirstBtn.textContent = 'Set as First Day';
         setFirstBtn.addEventListener('click', () => {
           state.firstDay = iso;
-          if (state.overrides[iso] === 'noschool' || state.overrides[iso] === 'pd') {
+          if (
+            state.overrides[iso] === 'noschool' ||
+            state.overrides[iso] === 'pd' ||
+            state.overrides[iso] === 'snow'
+          ) {
             delete state.overrides[iso];
           }
           Object.keys(state.overrides).forEach((k) => {
             if (k < iso) delete state.overrides[k];
           });
           if (state.lastDay && state.lastDay < iso) state.lastDay = null;
-          commitChange({ refreshModal: true });
+          commitChange({ refreshTypeModal: true });
         });
-        boundaryActionsContainer.appendChild(setFirstBtn);
+        typeModalBoundaries.appendChild(setFirstBtn);
       }
 
       const lastBtn = document.createElement('button');
@@ -1281,19 +1434,100 @@ export async function render(container, { onBack } = {}) {
         lastBtn.textContent = 'Clear Last Day';
         lastBtn.addEventListener('click', () => {
           state.lastDay = null;
-          commitChange({ refreshModal: true });
+          commitChange({ refreshTypeModal: true });
         });
       } else {
         lastBtn.textContent = 'Set as Last Day';
         lastBtn.addEventListener('click', () => {
           state.lastDay = iso;
-          commitChange({ refreshModal: true });
+          commitChange({ refreshTypeModal: true });
         });
       }
-      boundaryActionsContainer.appendChild(lastBtn);
+      typeModalBoundaries.appendChild(lastBtn);
+    }
+  }
+
+  function openDayTypeModal(iso, { focusPm = false } = {}) {
+    activeTypeModalIso = iso;
+    activeTypeModalFocusPm = focusPm;
+    renderDayTypeModalContent(iso, focusPm);
+    if (!dayTypeModal.open) dayTypeModal.showModal();
+  }
+
+  // =========================================================
+  // POPUP 2: Events & Staff Meeting Topic Modal (Main Square Click)
+  // =========================================================
+  function renderEventsModalContent(iso) {
+    eventsModalTitle.textContent = formatDisplayDate(iso);
+
+    const { scheduleMap } = computeSchedule(state);
+    const parsedDate = parseISO(iso);
+    const staffMeetingDates = getMonthStaffMeetingDates(
+      parsedDate.getFullYear(),
+      parsedDate.getMonth(),
+      scheduleMap
+    );
+    const isStaffMeeting = staffMeetingDates.has(iso);
+    const current = scheduleMap[iso];
+
+    eventsModalSub.textContent = current
+      ? `${current.label}${isStaffMeeting ? ' • Staff Meeting Day' : ''}`
+      : 'Unscheduled Date';
+
+    // Special input slot when this date is a Staff Meeting day
+    if (isStaffMeeting) {
+      staffMeetingSlot.classList.remove('hidden');
+      const savedTopic = state.staffMeetingTopics[iso] || '';
+      staffMeetingTopicInput.value = savedTopic;
+      clearTopicBtn.classList.toggle('hidden', !savedTopic);
+    } else {
+      staffMeetingSlot.classList.add('hidden');
+      staffMeetingTopicInput.value = '';
     }
 
-    renderModalEventsList(iso);
+    // Render existing discrete events with delete buttons
+    const dayEvents = state.events[iso] || [];
+    eventsListContainer.innerHTML = '';
+
+    if (dayEvents.length === 0) {
+      eventsListContainer.innerHTML =
+        '<p class="cal-events-empty">No events scheduled for this day.</p>';
+    } else {
+      dayEvents.forEach((ev) => {
+        const row = document.createElement('div');
+        row.className = 'cal-event-item-row';
+
+        const info = document.createElement('div');
+        info.className = 'cal-event-item-info';
+
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'cal-event-item-title';
+        titleSpan.textContent = ev.title;
+
+        const timeBadge = document.createElement('span');
+        timeBadge.className = 'cal-event-item-time';
+        timeBadge.textContent = formatEventTimeDisplay(ev);
+
+        info.append(titleSpan, timeBadge);
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'cal-event-delete-btn';
+        delBtn.title = 'Delete event';
+        delBtn.setAttribute('aria-label', `Delete ${ev.title}`);
+        delBtn.innerHTML = '&times;';
+        delBtn.addEventListener('click', () => {
+          state.events[iso] = (state.events[iso] || []).filter((item) => item.id !== ev.id);
+          if (state.events[iso].length === 0) {
+            delete state.events[iso];
+          }
+          commitChange({ refreshEventsModal: true });
+        });
+
+        row.append(info, delBtn);
+        eventsListContainer.appendChild(row);
+      });
+    }
   }
 
   function resetEventForm() {
@@ -1307,15 +1541,40 @@ export async function render(container, { onBack } = {}) {
     eventFormError.textContent = '';
   }
 
-  function openDayModal(iso, { showPmSettings = false } = {}) {
-    activeModalIso = iso;
-    activeModalShowPm = showPmSettings;
+  function openEventsModal(iso) {
+    activeEventsModalIso = iso;
     resetEventForm();
-    renderDayModalContent(iso, showPmSettings);
-    if (!dayModal.open) dayModal.showModal();
+    renderEventsModalContent(iso);
+    if (!eventsModal.open) eventsModal.showModal();
   }
 
-  // --- Event Form Listeners ---
+  // --- Staff Meeting Topic Listeners ---
+  saveTopicBtn.addEventListener('click', () => {
+    if (!activeEventsModalIso) return;
+    const topic = staffMeetingTopicInput.value.trim();
+    if (topic) {
+      state.staffMeetingTopics[activeEventsModalIso] = topic;
+    } else {
+      delete state.staffMeetingTopics[activeEventsModalIso];
+    }
+    commitChange({ refreshEventsModal: true });
+  });
+
+  staffMeetingTopicInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveTopicBtn.click();
+    }
+  });
+
+  clearTopicBtn.addEventListener('click', () => {
+    if (!activeEventsModalIso) return;
+    delete state.staffMeetingTopics[activeEventsModalIso];
+    staffMeetingTopicInput.value = '';
+    commitChange({ refreshEventsModal: true });
+  });
+
+  // --- Discrete Event Form Listeners ---
   eventTimeMode.addEventListener('change', () => {
     eventFormError.textContent = '';
     if (eventTimeMode.value === 'specific') {
@@ -1338,11 +1597,11 @@ export async function render(container, { onBack } = {}) {
 
   eventForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!activeModalIso) return;
+    if (!activeEventsModalIso) return;
 
     const title = eventTitleInput.value.trim();
     if (!title) {
-      eventFormError.textContent = 'Please enter an event description.';
+      eventFormError.textContent = 'Please enter event info.';
       return;
     }
 
@@ -1358,11 +1617,11 @@ export async function render(container, { onBack } = {}) {
       return;
     }
 
-    if (!state.events[activeModalIso]) {
-      state.events[activeModalIso] = [];
+    if (!state.events[activeEventsModalIso]) {
+      state.events[activeEventsModalIso] = [];
     }
 
-    state.events[activeModalIso].push({
+    state.events[activeEventsModalIso].push({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       title,
       isAllDay,
@@ -1371,10 +1630,10 @@ export async function render(container, { onBack } = {}) {
     });
 
     resetEventForm();
-    commitChange({ refreshModal: true });
+    commitChange({ refreshEventsModal: true });
   });
 
-  // --- General Event Listeners ---
+  // --- General Navigation & Modal Close Listeners ---
   mainMenuBtn.addEventListener('click', () => {
     if (typeof onBack === 'function') {
       onBack();
@@ -1392,7 +1651,8 @@ export async function render(container, { onBack } = {}) {
   });
 
   nextMonthBtn.addEventListener('click', () => {
-    if (state.currentMonthIdx < SCHOOL_MONTHS.length - 1) {
+    const activeMonths = getActiveSchoolMonths();
+    if (state.currentMonthIdx < activeMonths.length - 1) {
       state.currentMonthIdx++;
       saveLocalState();
       renderCalendar();
@@ -1407,6 +1667,7 @@ export async function render(container, { onBack } = {}) {
     state.lastDay = null;
     state.overrides = getDefaultOverrides(state.startYear);
     state.events = {};
+    state.staffMeetingTopics = {};
     saveLocalState();
     renderCalendar();
   });
@@ -1440,6 +1701,7 @@ export async function render(container, { onBack } = {}) {
       state.lastDay = null;
       state.overrides = getDefaultOverrides(state.startYear);
       state.events = {};
+      state.staffMeetingTopics = {};
       localStorage.removeItem(STORAGE_KEY);
       renderCalendar();
       await syncToGoogleSheet([]);
@@ -1454,10 +1716,16 @@ export async function render(container, { onBack } = {}) {
     }
   });
 
-  closeDayModalBtn.addEventListener('click', () => dayModal.close());
-  xDayModalBtn.addEventListener('click', () => dayModal.close());
-  dayModal.addEventListener('click', (e) => {
-    if (e.target === dayModal) dayModal.close();
+  closeTypeModalBtn.addEventListener('click', () => dayTypeModal.close());
+  xTypeModalBtn.addEventListener('click', () => dayTypeModal.close());
+  dayTypeModal.addEventListener('click', (e) => {
+    if (e.target === dayTypeModal) dayTypeModal.close();
+  });
+
+  closeEventsModalBtn.addEventListener('click', () => eventsModal.close());
+  xEventsModalBtn.addEventListener('click', () => eventsModal.close());
+  eventsModal.addEventListener('click', (e) => {
+    if (e.target === eventsModal) eventsModal.close();
   });
 
   // Refit event text dynamically when window/grid resizes
