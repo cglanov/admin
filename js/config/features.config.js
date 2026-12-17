@@ -17,11 +17,11 @@ export const FEATURES = [
     ready: true,
     url: 'https://cglanov.github.io/level2Analytics/'
   },
-    {
+{
     id: 'conference_schedules',
-    label: 'Conference Schedules',
+    label: 'Review Conference Schedules',
     ready: true,
-    url: 'https://cglanov.github.io/conferences/'
+    modulePath: './modules/conferenceSchedules.js'
   },
   {
     id: 'edit-calendar',
