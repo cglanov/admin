@@ -27,5 +27,9 @@ export const SHEETS_CONFIG = {
     tabs: {
       masterSchedule: 'master schedule'
     }
+  },
+  conferences: {
+    appsScriptEndpoint:
+      'https://script.google.com/macros/s/AKfycbz4gNYvyxCXV5AQvkoQ1nNwY2AVyJgcEEL3OgJYXcL060biqEuu0WThkQZ_GC0EqAjXNA/exec'
   }
 };
