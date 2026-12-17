@@ -108,3 +108,12 @@ export async function saveCalendarSchedule(
   if (!response.ok) throw new Error('Error saving calendar schedule.');
   return response.json();
 }
+
+export async function getConferenceData(
+  endpoint = SHEETS_CONFIG.conferences.appsScriptEndpoint
+) {
+  const url = `${endpoint}?action=getAllData&_t=${Date.now()}`;
+  const response = await fetch(url, { method: 'GET' });
+  if (!response.ok) throw new Error('Error loading conference schedules.');
+  return response.json();
+}
