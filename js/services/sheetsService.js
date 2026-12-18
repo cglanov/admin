@@ -95,14 +95,16 @@ export async function getCalendarSchedule(
 
 export async function saveCalendarSchedule(
   entries,
-  endpoint = SHEETS_CONFIG.calendar.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint
+  endpoint = SHEETS_CONFIG.calendar.appsScriptEndpoint || SHEETS_CONFIG.appsScriptEndpoint,
+  staffPdSchedule = []
 ) {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({
       action: 'saveCalendar',
-      entries
+      entries,
+      staffPdSchedule
     })
   });
   if (!response.ok) throw new Error('Error saving calendar schedule.');

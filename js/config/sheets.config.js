@@ -25,7 +25,8 @@ export const SHEETS_CONFIG = {
       'https://script.google.com/macros/s/AKfycbwhF9onnHwLTMyCCEgmk-cB8kveNegV8665m1GW2EioWxUkZIWhq8zrAHkFXbVcr8UJtg/exec',
     spreadsheetId: '1fZphDSFRd6fS6HdbgSl7atIL5wp1S4M-FygllCWfV7E',
     tabs: {
-      masterSchedule: 'master schedule'
+      masterSchedule: 'master schedule',
+      staffPdSchedule: 'staff pd schedule'
     }
   },
   conferences: {
