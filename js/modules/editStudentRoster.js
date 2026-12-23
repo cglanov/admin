@@ -252,7 +252,12 @@ export async function render(container) {
         const teacherEmail = String(s.teacherEmail || '').trim();
 
         if (firstName || lastName) {
-          validStudents.push({ firstName, lastName, teacher: fullTeacher });
+          validStudents.push({
+            rowIndex: s.rowIndex,
+            firstName,
+            lastName,
+            teacher: fullTeacher
+          });
         }
 
         if (fullTeacher && !validTeachers.includes(fullTeacher)) {
@@ -277,6 +282,24 @@ export async function render(container) {
       loadError = 'Unable to load student/teacher data from Google Sheets.';
       if (currentState === 'MENU') renderMenu();
     }
+  }
+
+  async function postToSpreadsheet(payloadObj) {
+    const response = await fetch(UPDATE_SPREADSHEET_WEB_APP_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payloadObj)
+    });
+
+    if (!response.ok) {
+      throw new Error(`Spreadsheet HTTP error ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.ok && data.status !== 'success') {
+      throw new Error(data.error || data.message || 'Spreadsheet update failed.');
+    }
+    return data;
   }
 
   function populateTeacherSelect(selectEl, selectedValue = '') {
@@ -445,31 +468,35 @@ export async function render(container) {
     validateAddStudentForm();
 
     let successCount = 0;
+    let lastError = '';
     for (let i = 0; i < submissionList.length; i++) {
       addStudentStatusEl.textContent = `Submitting record ${i + 1} of ${submissionList.length}...`;
       const payloadStr = JSON.stringify(submissionList[i]);
 
       try {
-        // 1. Add row to 'All Students' tab via Spreadsheet Web App
-        const updateSheetReq = fetch(UPDATE_SPREADSHEET_WEB_APP_URL, {
+        // 1. Add row to 'All Students' + sync to Firebase via authenticated endpoint
+        await postToSpreadsheet({
+          action: 'addStudent',
+          client: 'classroom',
+          firstName: submissionList[i].firstName,
+          lastName: submissionList[i].lastName,
+          teacher: submissionList[i].teacher,
+          teacherEmail: submissionList[i].teacherEmail
+        });
+
+        // 2. Send email notification via Web Mail App (unchanged payload)
+        await fetch(EMAIL_WEB_APP_URL, {
           method: 'POST',
           mode: 'no-cors',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: payloadStr
         });
 
-        // 2. Send email notification to cglanovsky@crec.org via Web Mail App
-        const sendEmailReq = fetch(EMAIL_WEB_APP_URL, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: payloadStr
-        });
-
-        await Promise.all([updateSheetReq, sendEmailReq]);
         successCount++;
       } catch (err) {
         console.error(`Error submitting record ${i + 1}:`, err);
+        lastError = err.message;
+        addStudentStatusEl.textContent = `❌ Error on record ${i + 1}: ${err.message}`;
       }
     }
 
@@ -483,7 +510,7 @@ export async function render(container) {
       // Refresh local roster so newly added students appear immediately
       fetchTeachersData();
     } else {
-      addStudentStatusEl.textContent = `Submitted ${successCount} of ${submissionList.length} record(s).`;
+      addStudentStatusEl.textContent = `Submitted ${successCount} of ${submissionList.length} record(s).${lastError ? ` ❌ ${lastError}` : ''}`;
     }
 
     isSubmitting = false;
@@ -641,6 +668,7 @@ export async function render(container) {
         isSubmittingPickup = true;
         pickupSubmitBtn.disabled = true;
         let successCount = 0;
+        let lastError = '';
 
         for (let i = 0; i < selectedStudents.length; i++) {
           statusEl.textContent = `Updating pick-up authorization for student ${i + 1} of ${selectedStudents.length}...`;
@@ -655,24 +683,28 @@ export async function render(container) {
           const payloadStr = JSON.stringify(payload);
 
           try {
-            const updateSheetReq = fetch(UPDATE_SPREADSHEET_WEB_APP_URL, {
+            // 1. Append pickup person directly to the exact student row + sync to Firebase
+            await postToSpreadsheet({
+              action: 'addContact',
+              client: 'classroom',
+              rowIndex: selectedStudents[i].rowIndex,
+              firstName: newPickupPerson,
+              lastName: ''
+            });
+
+            // 2. Send email notification via Web Mail App (unchanged payload)
+            await fetch(EMAIL_WEB_APP_URL, {
               method: 'POST',
               mode: 'no-cors',
               headers: { 'Content-Type': 'text/plain;charset=utf-8' },
               body: payloadStr
             });
 
-            const sendEmailReq = fetch(EMAIL_WEB_APP_URL, {
-              method: 'POST',
-              mode: 'no-cors',
-              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-              body: payloadStr
-            });
-
-            await Promise.all([updateSheetReq, sendEmailReq]);
             successCount++;
           } catch (err) {
             console.error(`Error updating pickup for student ${i + 1}:`, err);
+            lastError = err.message;
+            statusEl.textContent = `❌ Failed to update spreadsheet: ${err.message}`;
           }
         }
 
@@ -683,7 +715,7 @@ export async function render(container) {
             res.checkbox.checked = false;
           });
         } else {
-          statusEl.textContent = `Submitted ${successCount} of ${selectedStudents.length} pick-up update(s).`;
+          statusEl.textContent = `Submitted ${successCount} of ${selectedStudents.length} pick-up update(s).${lastError ? ` ❌ ${lastError}` : ''}`;
         }
 
         isSubmittingPickup = false;
